@@ -15,6 +15,8 @@
 #               not this one, so on the Surface Laptop 3 (Intel) 00:16.4 gets no driver and ipts never starts (HANDOFF 2026-11-27).
 #               Ported from linux-surface's "mei: me: Add Icelake device ID for iTouch" (Dorian Stoll); its id names are newer
 #               than this tree's.
+#   0005        ov02c10: support 12 MHz external clock PLL multiplier (Surface Laptop 7 front camera).
+#   0006        ipu7: sync DMA capture buffer caches on prepare/finish (Surface Laptop 7 IPU7 ISYS).
 #
 # Source: github.com/linux-surface/linux-surface patches/6.18/0003-mwifiex.patch and 0005-ipts.patch at commit 4c057ebc8f38
 # (2026-11-23), GPL-2.0, authors as in each patch. The one commit of those series this tree does not need (btusb LE scan
@@ -42,6 +44,8 @@ apply_once $P/0001-mwifiex-Add-quirk-resetting-the-PCI-bridge-on-MS-Sur.patch
 apply_once $P/0002-mwifiex-pcie-disable-bridge_d3-for-Surface-gen4.patch
 apply_once $P/0003-hid-Add-support-for-Intel-Precise-Touch-and-Stylus.patch
 apply_once $P/0004-hid-ipts-Fix-size-of-synthesized-HID-data-report.patch
+apply_once $P/0005-ov02c10-12mhz.patch
+apply_once $P/0006-ipu7-cache.patch
 
 python3 - drivers/iommu/intel/iommu.c <<'EOF'
 import sys

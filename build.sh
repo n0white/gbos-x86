@@ -240,6 +240,9 @@ have_mods() {
 }
 have_swr() { [ -f usb/patched/vulkan.swiftshader.so ]; }
 have_upd() { [ -f usb/gbos86-updater.apk ]; }
+have_surface_tools() { [ -x usb/surface/iptsd ] && [ -x usb/surface/iptsd-check-device ] && [ -x usb/surface/surface-webcam ]; }
+IPU7_FW_URL=https://raw.githubusercontent.com/intel/ipu7-camera-bins/c538fdcb224ab877f155726fcf4bcba6580c9d94/lib/firmware/intel/ipu/ipu7_fw.bin
+IPU7_FW_SHA=d9f5751638a5e4e3eba32fdffb9043425ffd1451e9b9d96d767b489a4b71b80d
 want_radv() { [ -n "$RADV_SHA" ] && [ "${GBOS_RADV:-1}" != 0 ] && [ ! -f usb/patched/vulkan.radv.so ]; }
 have_ksu() { [ -f usb/ksu/manager.apk ] && [ -f usb/ksu/ksud ]; }
 have_parts() {
@@ -342,6 +345,9 @@ else say "3/4 kernel modules: present"; fi
 if [ ! -f usb/firmware/rtl_nic/rtl8168h-2.fw ]; then
   fetch "$REL_FW/$FW" "build/dl/$FW" "$FW_SHA"; tar -xJf "build/dl/$FW" -C usb
 else say "    firmware: present"; fi
+if [ ! -f usb/firmware/intel/ipu/ipu7_fw.bin ]; then
+  fetch "$IPU7_FW_URL" "usb/firmware/intel/ipu/ipu7_fw.bin" "$IPU7_FW_SHA"
+fi
 # Meteor Lake and newer (SOF ACE) load the HDA-generic topology from intel/sof-ace-tplg. Firmware r4 is older than the copy
 # tools/fetch_firmware.sh makes there (issue 17), so without this the card never appears ("SOF firmware and/or topology file
 # not found", Samsung Galaxy Book4 Pro, issue 80). The files are the same as in sof-ipc4-tplg; FAT has no symlinks.
@@ -419,6 +425,20 @@ say "Building Goodix 27c6:6384 fingerprint HAL"
 # present), which only matters on laptops with the USB reader 27c6:6384.
 if ! sh fingerprint/build_image.sh lapis/parts; then
   printf '\nWARNING: no Goodix fingerprint HAL in this image (needs the kernel build setup, see above); only USB reader 27c6:6384 is affected.\n'
+fi
+
+if ! have_surface_tools && [ "${GBOS_SURFACE_TOOLS:-1}" != 0 ]; then
+  say "Surface helper binaries (iptsd, iptsd-check-device, surface-webcam)"
+  if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+    sh tools/build_surface_tools.sh || printf '\nWARNING: tools/build_surface_tools.sh failed; Surface touchpad/webcam binaries missing.\n'
+  else
+    printf '\nWARNING: docker not available; skipping tools/build_surface_tools.sh (Surface touchpad/webcam binaries missing).\n'
+  fi
+fi
+if [ -n "$KREL" ] && [ -d "usb/modules/lib/modules/$KREL" ] &&
+   [ ! -f "usb/modules/lib/modules/$KREL/kernel/drivers/staging/media/ipu7/intel-ipu7-isys.ko" ] &&
+   [ ! -f "usb/modules/lib/modules/$KREL/kernel/drivers/staging/media/ipu7/intel-ipu7-isys.ko.xz" ]; then
+  printf '\nNOTE: usb/modules does not include IPU7/OV02C10 modules (run kernel/build_kernel.sh for full Surface Laptop 7 camera and internal mic support).\n'
 fi
 
 if [ "$BUILD_TYPE" = "dualboot" ]; then

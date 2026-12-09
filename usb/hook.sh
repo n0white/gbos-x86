@@ -860,6 +860,12 @@ if [ -f $G/bootdisk.img ]; then
   done
   log "hook: bootdisk on loop6 ($_bdi): $(ls /sys/class/block | grep loop6p | tr '\n' ' ')"
 fi
+# Settings > Storage queries /dev/block/by-name/userdata; expose the mounted /data block device there.
+if [ ! -e /dev/block/by-name/userdata ]; then
+  _ud=$(awk '$2 == "/new/data" {print $1; exit}' /proc/mounts 2>/dev/null)
+  [ -b "$_ud" ] && mkdir -p /dev/block/by-name && ln -sf "$_ud" /dev/block/by-name/userdata \
+    && log "hook: /dev/block/by-name/userdata -> $_ud"
+fi
 
 # SKIP_SETUP in gbos.cfg: 1 (the default) masks the SetupWizard APK directories so Android skips initial setup and launches Desktop directly
 # (no Google account is added, so features that need one, such as phone pairing, stay off); 0 runs Google's
@@ -2317,6 +2323,12 @@ if [ -f $G/audio/gbos-hda-pch/audio_config.xml ]; then
       if [ -f $G/audio/audio_config_surface_laptop_7.xml ]; then
         cp $G/audio/audio_config_surface_laptop_7.xml /tmp/gbos-audio/$AC/audio_config.xml \
           && log "hook: audio audio_config for the Surface Laptop 7 installed"
+      fi
+      _sp=$(tr -d ' \r\n' < $G/surface/speaker_profile 2>/dev/null)
+      [ -n "$_sp" ] || _sp=bass
+      if [ "$_sp" != flat ] && [ -f "$G/audio/dsp/dsp_${_sp}.ini" ]; then
+        cp "$G/audio/dsp/dsp_${_sp}.ini" /tmp/gbos-audio/$AC/dsp.ini \
+          && log "hook: audio speaker DSP profile ($_sp) for the Surface Laptop 7 installed"
       fi
     fi
     if [ "$CID" = sofsoundwire ] && [ -f $G/audio/mixer_paths_latitude_7320.xml ] \

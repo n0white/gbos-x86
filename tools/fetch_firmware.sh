@@ -41,6 +41,34 @@ if [ -f "$OUT/intel/ipu/LICENSE" ] &&
 fi
 [ -f "$OUT/intel/ipu/ipu6_fw.bin" ] || cp "$IPU6_FW_CACHE/ipu6_fw.bin" "$OUT/intel/ipu/ipu6_fw.bin"
 [ -f "$OUT/intel/ipu/LICENSE" ] || cp "$IPU6_FW_CACHE/LICENSE" "$OUT/intel/ipu/LICENSE"
+
+# IPU7 firmware for the in-tree staging driver (CONFIG_VIDEO_INTEL_IPU7, Surface Laptop 7 Lunar Lake).
+IPU7_BINS_COMMIT=c538fdcb224ab877f155726fcf4bcba6580c9d94
+IPU7_FW_SHA256=d9f5751638a5e4e3eba32fdffb9043425ffd1451e9b9d96d767b489a4b71b80d
+IPU7_LICENSE_SHA256=be486d812f054cf98f85ab8196ab1321ee54d7b29a71241be0a3e96c7a19940f
+IPU7_FW_CACHE=$W/ipu7-camera-bins-$IPU7_BINS_COMMIT
+mkdir -p "$IPU7_FW_CACHE"
+if [ ! -f "$IPU7_FW_CACHE/ipu7_fw.bin" ] ||
+   [ "$(sha256sum "$IPU7_FW_CACHE/ipu7_fw.bin" | awk '{print $1}')" != "$IPU7_FW_SHA256" ]; then
+  curl -fL -o "$IPU7_FW_CACHE/ipu7_fw.bin.tmp" \
+    "https://raw.githubusercontent.com/intel/ipu7-camera-bins/$IPU7_BINS_COMMIT/lib/firmware/intel/ipu/ipu7_fw.bin"
+  echo "$IPU7_FW_SHA256  $IPU7_FW_CACHE/ipu7_fw.bin.tmp" | sha256sum -c -
+  mv "$IPU7_FW_CACHE/ipu7_fw.bin.tmp" "$IPU7_FW_CACHE/ipu7_fw.bin"
+fi
+if [ ! -f "$IPU7_FW_CACHE/LICENSE" ] ||
+   [ "$(sha256sum "$IPU7_FW_CACHE/LICENSE" | awk '{print $1}')" != "$IPU7_LICENSE_SHA256" ]; then
+  curl -fL -o "$IPU7_FW_CACHE/LICENSE.tmp" \
+    "https://raw.githubusercontent.com/intel/ipu7-camera-bins/$IPU7_BINS_COMMIT/LICENSE"
+  echo "$IPU7_LICENSE_SHA256  $IPU7_FW_CACHE/LICENSE.tmp" | sha256sum -c -
+  mv "$IPU7_FW_CACHE/LICENSE.tmp" "$IPU7_FW_CACHE/LICENSE"
+fi
+if [ -f "$OUT/intel/ipu/ipu7_fw.bin" ] &&
+   [ "$(sha256sum "$OUT/intel/ipu/ipu7_fw.bin" | awk '{print $1}')" != "$IPU7_FW_SHA256" ]; then
+  echo "existing $OUT/intel/ipu/ipu7_fw.bin does not match the pinned Intel firmware; preserving it" >&2
+  exit 1
+fi
+[ -f "$OUT/intel/ipu/ipu7_fw.bin" ] || cp "$IPU7_FW_CACHE/ipu7_fw.bin" "$OUT/intel/ipu/ipu7_fw.bin"
+[ -f "$OUT/intel/ipu/LICENSE.ipu7" ] || cp "$IPU7_FW_CACHE/LICENSE" "$OUT/intel/ipu/LICENSE.ipu7"
 [ -d $W/fw/.git ] || git clone --depth 1 --no-checkout https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git $W/fw
 cd $W/fw
 git ls-tree -r --name-only HEAD > $W/all.txt
@@ -123,6 +151,7 @@ if [ -d $OUT/intel/iwlwifi ]; then mv $OUT/intel/iwlwifi/* $OUT/ && rmdir $OUT/i
 find $OUT -type l | while read l; do t=$(readlink -f "$l"); [ -f "$t" ] && { rm "$l"; cp "$t" "$l"; } || rm "$l"; done
 echo "linux-firmware commit: $(cat $W/commit.txt)" > $OUT/FIRMWARE_SOURCE.txt
 echo "ipu6-camera-bins: commit $IPU6_BINS_COMMIT, ipu6_fw.bin sha256 $IPU6_FW_SHA256" >> "$OUT/FIRMWARE_SOURCE.txt"
+echo "ipu7-camera-bins: commit $IPU7_BINS_COMMIT, ipu7_fw.bin sha256 $IPU7_FW_SHA256" >> "$OUT/FIRMWARE_SOURCE.txt"
 
 # mwifiex_pcie requests the uncompressed Marvell 88W8897 firmware filename.
 # linux-firmware may store it as .zst; stage the exact plain path the driver requests.

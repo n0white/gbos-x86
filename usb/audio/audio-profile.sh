@@ -1,6 +1,6 @@
 #!/system/bin/sh
 # Speaker sound profile for Surface Laptop 7 (dras DSP: EQ + compressor).
-# Usage (root):  sh /postinstall/gbos/surface/audio-profile.sh flat|balanced|bass|vocal|apply|status
+# Usage (root):  sh /postinstall/gbos/audio/audio-profile.sh flat|balanced|bass|vocal|apply|status
 #   flat      no processing (stock sound)
 #   balanced  warmer lows, clearer vocals, more air, mild loudness  (default)
 #   bass      stronger low end
@@ -9,7 +9,7 @@ G=/postinstall/gbos
 S=$G/surface
 T=$G/audio/gbos-hda-pch            # template dir: copied into the generated card config at every boot
 L=/vendor/etc/audio/gbos-gen       # live config used by the audio HAL
-P=$S/dsp
+if [ -d "$G/audio/dsp" ]; then P=$G/audio/dsp; else P=$S/dsp; fi
 CUR=$S/speaker_profile
 want=${1:-apply}
 # /postinstall is read-only in Android (hook.sh gbos_postinstall_lockdown). This script writes the stick (speaker_profile, the dsp.ini

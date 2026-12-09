@@ -91,6 +91,14 @@ make -C /build/src O=/build/out ARCH=x86_64 LLVM=$C/bin/ CC=$C/bin/clang-22 oldd
 # 3. the kernel and the modules
 make -C /build/src O=/build/out ARCH=x86_64 LLVM=$C/bin/ CC=$C/bin/clang-22 -j$JOBS bzImage modules
 
+# 3b. out-of-tree v4l2loopback module (Surface Laptop 7 webcam bridge)
+if [ -f /host/kernel/v4l2loopback/Makefile ]; then
+  rm -rf /tmp/v4l2loopback && cp -r /host/kernel/v4l2loopback /tmp/v4l2loopback
+  make -C /build/src O=/build/out M=/tmp/v4l2loopback ARCH=x86_64 LLVM=$C/bin/ CC=$C/bin/clang-22 -j$JOBS modules
+  $C/bin/llvm-strip --strip-unneeded /tmp/v4l2loopback/v4l2loopback.ko
+  cp /tmp/v4l2loopback/v4l2loopback.ko /build/out/v4l2loopback.ko
+fi
+
 # 4. the stage0 initramfs (busybox + init + the modules stage0 loads) and the kernel with it
 rm -rf /build/modroot_all
 make -C /build/src O=/build/out ARCH=x86_64 LLVM=$C/bin/ CC=$C/bin/clang-22 \\
@@ -124,6 +132,7 @@ for m in btusb btintel btrtl; do
   f=\$(find /build/out/drivers/bluetooth -name "\$m.ko" | head -1)
   [ -n "\$f" ] && cp "\$f" /host/usb/kmod/\$m.ko
 done
+[ -f /build/out/v4l2loopback.ko ] && cp /build/out/v4l2loopback.ko /host/usb/kmod/v4l2loopback.ko
 EOF
 echo "kernel: usb/out/BOOTX64.EFI ($(wc -c < "$ROOT/usb/out/BOOTX64.EFI" | tr -d " ") bytes)"
 echo "modules: $(find "$ROOT/usb/modules" -name '*.ko' | wc -l) in usb/modules/"

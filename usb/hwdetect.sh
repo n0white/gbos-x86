@@ -62,6 +62,18 @@ gbos_load_ipu6_isys() {
   fi
 }
 
+# IPU7 likewise creates its ISYS capture pipeline on the auxiliary bus after the PCI core probes.
+gbos_load_ipu7_isys() {
+  PROC_MODULES=${GBOS_PROC_MODULES:-/proc/modules}
+  grep -q '^intel_ipu7 ' "$PROC_MODULES" 2>/dev/null || return 0
+  grep -q '^intel_ipu7_isys ' "$PROC_MODULES" 2>/dev/null && return 0
+  if modprobe -q intel_ipu7_isys; then
+    log "hwdetect: loaded intel_ipu7_isys (IPU7 ISYS capture pipeline)"
+  else
+    log "hwdetect: modprobe intel_ipu7_isys FAILED (IPU7 ISYS capture pipeline)"
+  fi
+}
+
 # BusyBox modprobe ignores modules.softdep. Register the PMIC child drivers before
 # INT3472 probes so its MFD cells are handled in clock, regulator, GPIO order.
 gbos_load_tps68470_children() {
@@ -285,6 +297,7 @@ gbos_coldplug_pass() {
   GBOS_LONG_MODS=$(echo "$_cp_ma" | gbos_long_modaliases)
   if [ -n "$GBOS_LONG_MODS" ]; then modprobe -a -q -b $GBOS_LONG_MODS 2>/dev/null; fi
   gbos_load_ipu6_isys
+  gbos_load_ipu7_isys
 }
 
 # After a pass that loaded drivers: wait until their new devices stop appearing (the modalias count is unchanged for two 0.2 s

@@ -12,11 +12,13 @@ The laptop has an RT721 jack codec (link 3) and RT1320 amp(s) (link 0); the BIOS
     sof_sdw_get_tplg_files() maps links to the sof-sdca-*.tplg function topologies by that suffix: without it no analog PCM exists.
  3. soc_sdw_utils.c: skip BIOS-declared peripherals that never attached (the ghost RT1320); keep num_devs, which sof_sdw sized
     codec_conf by, in step (else WARN_ON(codec_conf != card->codec_conf + card->num_configs)).
-Not covered: the internal microphone array (RT1320 DMIC DAI + cfg-mics, see nierdal's patch in linux-surface #1710)."""
+ 4. soc_sdw_utils.c & soc_sdw_rt_dmic.c: expose the RT1320 DMIC capture DAI (rt1320-aif2) and count SDCA SmartMic functions
+    in card->components (cfg-mics) so the Surface Laptop 7 internal microphone array registers as an ALSA capture PCM."""
 import sys
 
 root = (sys.argv[1] if len(sys.argv) > 1 else '/build/src').rstrip('/')
 AMP = 'sound/soc/sdw_utils/soc_sdw_rt_amp.c'
+DMIC = 'sound/soc/sdw_utils/soc_sdw_rt_dmic.c'
 UTL = 'sound/soc/sdw_utils/soc_sdw_utils.c'
 
 
@@ -81,4 +83,114 @@ edit(UTL,
      "\t\t\t\tcontinue;\n"
      "\t\t\t}\n",
      'skip unattached peripherals when building DAI links')
+
+edit(UTL,
+     "\t\t.part_id = 0x1320,\n"
+     "\t\t.dais = {\n"
+     "\t\t\t{\n"
+     "\t\t\t\t.direction = {true, false},\n"
+     "\t\t\t\t.dai_name = \"rt1320-aif1\",\n"
+     "\t\t\t\t.component_name = \"rt1320\",\n"
+     "\t\t\t\t.dai_type = SOC_SDW_DAI_TYPE_AMP,\n"
+     "\t\t\t\t.dailink = {SOC_SDW_AMP_OUT_DAI_ID, SOC_SDW_UNUSED_DAI_ID},\n"
+     "\t\t\t\t.init = asoc_sdw_rt_amp_init,\n"
+     "\t\t\t\t.exit = asoc_sdw_rt_amp_exit,\n"
+     "\t\t\t\t.rtd_init = asoc_sdw_rt_amp_spk_rtd_init,\n"
+     "\t\t\t\t.controls = generic_spk_controls,\n"
+     "\t\t\t\t.num_controls = ARRAY_SIZE(generic_spk_controls),\n"
+     "\t\t\t\t.widgets = generic_spk_widgets,\n"
+     "\t\t\t\t.num_widgets = ARRAY_SIZE(generic_spk_widgets),\n"
+     "\t\t\t},\n"
+     "\t\t},\n"
+     "\t\t.dai_num = 1,\n",
+     "\t\t.part_id = 0x1320,\n"
+     "\t\t.dais = {\n"
+     "\t\t\t{\n"
+     "\t\t\t\t.direction = {true, false},\n"
+     "\t\t\t\t.dai_name = \"rt1320-aif1\",\n"
+     "\t\t\t\t.component_name = \"rt1320\",\n"
+     "\t\t\t\t.dai_type = SOC_SDW_DAI_TYPE_AMP,\n"
+     "\t\t\t\t.dailink = {SOC_SDW_AMP_OUT_DAI_ID, SOC_SDW_UNUSED_DAI_ID},\n"
+     "\t\t\t\t.init = asoc_sdw_rt_amp_init,\n"
+     "\t\t\t\t.exit = asoc_sdw_rt_amp_exit,\n"
+     "\t\t\t\t.rtd_init = asoc_sdw_rt_amp_spk_rtd_init,\n"
+     "\t\t\t\t.controls = generic_spk_controls,\n"
+     "\t\t\t\t.num_controls = ARRAY_SIZE(generic_spk_controls),\n"
+     "\t\t\t\t.widgets = generic_spk_widgets,\n"
+     "\t\t\t\t.num_widgets = ARRAY_SIZE(generic_spk_widgets),\n"
+     "\t\t\t},\n"
+     "\t\t\t{\n"
+     "\t\t\t\t/* RT1320 DMIC inputs (DP8/DP10): Surface Laptop 7 internal mic array hangs off the amp (SmartMic) */\n"
+     "\t\t\t\t.direction = {false, true},\n"
+     "\t\t\t\t.dai_name = \"rt1320-aif2\",\n"
+     "\t\t\t\t.component_name = \"rt1320\",\n"
+     "\t\t\t\t.dai_type = SOC_SDW_DAI_TYPE_MIC,\n"
+     "\t\t\t\t.dailink = {SOC_SDW_UNUSED_DAI_ID, SOC_SDW_DMIC_DAI_ID},\n"
+     "\t\t\t\t.rtd_init = asoc_sdw_rt_dmic_rtd_init,\n"
+     "\t\t\t\t.widgets = generic_dmic_widgets,\n"
+     "\t\t\t\t.num_widgets = ARRAY_SIZE(generic_dmic_widgets),\n"
+     "\t\t\t},\n"
+     "\t\t},\n"
+     "\t\t.dai_num = 2,\n",
+     'add RT1320 DMIC DAI (rt1320-aif2)')
+
+edit(DMIC,
+     "#include <linux/device.h>\n"
+     "#include <linux/errno.h>\n"
+     "#include <sound/soc.h>\n"
+     "#include <sound/soc-acpi.h>\n"
+     "#include <sound/soc_sdw_utils.h>\n",
+     "#include <linux/device.h>\n"
+     "#include <linux/errno.h>\n"
+     "#include <linux/soundwire/sdw.h>\n"
+     "#include <linux/soundwire/sdw_type.h>\n"
+     "#include <sound/soc.h>\n"
+     "#include <sound/soc-acpi.h>\n"
+     "#include <sound/soc_sdw_utils.h>\n"
+     "#include <sound/sdca_function.h>\n",
+     'rt_dmic SoundWire/SDCA headers')
+
+edit(DMIC,
+     "\tstruct snd_soc_card *card = rtd->card;\n"
+     "\tstruct snd_soc_component *component;\n"
+     "\tchar *mic_name;\n",
+     "\tstruct snd_soc_card *card = rtd->card;\n"
+     "\tstruct snd_soc_component *component;\n"
+     "\tstruct sdw_slave *sdw_peripheral = NULL;\n"
+     "\tchar *mic_name;\n"
+     "\tint rt1320_dmic_num = 0, part_id, i;\n",
+     'rt_dmic SmartMic counter locals')
+
+edit(DMIC,
+     "\tcard->components = devm_kasprintf(card->dev, GFP_KERNEL,\n"
+     "\t\t\t\t\t  \"%s mic:%s\", card->components,\n"
+     "\t\t\t\t\t  mic_name);\n",
+     "\tif (is_sdw_slave(component->dev))\n"
+     "\t\tsdw_peripheral = dev_to_sdw_dev(component->dev);\n"
+     "\tif (sdw_peripheral &&\n"
+     "\t    (sdw_peripheral->id.part_id == 0x1320 || sdw_peripheral->id.part_id == 0x1321)) {\n"
+     "\t\tpart_id = sdw_peripheral->id.part_id;\n"
+     "\t\tfor_each_card_components(card, component) {\n"
+     "\t\t\tif (!is_sdw_slave(component->dev))\n"
+     "\t\t\t\tcontinue;\n"
+     "\t\t\tsdw_peripheral = dev_to_sdw_dev(component->dev);\n"
+     "\t\t\tif (sdw_peripheral->id.part_id != part_id)\n"
+     "\t\t\t\tcontinue;\n"
+     "\t\t\tfor (i = 0; i < sdw_peripheral->sdca_data.num_functions; i++) {\n"
+     "\t\t\t\tif (sdw_peripheral->sdca_data.function[i].type ==\n"
+     "\t\t\t\t    SDCA_FUNCTION_TYPE_SMART_MIC) {\n"
+     "\t\t\t\t\trt1320_dmic_num++;\n"
+     "\t\t\t\t\tbreak;\n"
+     "\t\t\t\t}\n"
+     "\t\t\t}\n"
+     "\t\t}\n"
+     "\t\tcard->components = devm_kasprintf(card->dev, GFP_KERNEL,\n"
+     "\t\t\t\t\t\t  \"%s mic:%s cfg-mics:%d\", card->components,\n"
+     "\t\t\t\t\t\t  mic_name, rt1320_dmic_num);\n"
+     "\t} else {\n"
+     "\t\tcard->components = devm_kasprintf(card->dev, GFP_KERNEL,\n"
+     "\t\t\t\t\t\t  \"%s mic:%s\", card->components,\n"
+     "\t\t\t\t\t\t  mic_name);\n"
+     "\t}\n",
+     'rt_dmic count RT1320 SmartMic cfg-mics')
 print('OK')
