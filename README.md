@@ -261,8 +261,8 @@ Tested on a Surface Laptop for Business 7th Edition with Intel: boots from the s
 | Wi-Fi (BE201) | `CONFIG_IWLMLD` |
 | Internal keyboard, battery/charger, fan, platform profile | Surface Aggregator: `kernel/isa_emu_patch/surface_sl7_sam.sh`, `SERIAL_8250_RUNTIME_UARTS=4`, `PINCTRL_INTEL_PLATFORM` (the last two in `configure_whl.py --generic`) |
 | Speakers, headset jack, internal mic | RT1320 amp + RT721 codec on SoundWire: `python3 kernel/isa_emu_patch/sdw_sl7.py` (includes RT1320 DMIC `cfg-mics`), firmware `realtek/rt1320/` (`tools/fetch_firmware.sh`), `usb/audio/mixer_paths_surface_laptop_7.xml`, `audio_config_surface_laptop_7.xml`, `usb/audio/dsp/` (`audio-profile.sh`) |
-| Touchpad with gestures, physical click and precision IDC | `tools/build_surface_tools.sh` (`iptsd`, run automatically by `build.sh`), `usb/surface/` |
-| Camera (OV02C10 on IPU7) | `CONFIG_VIDEO_INTEL_IPU7`/`VIDEO_OV02C10`, `kernel/surface/apply.sh` (12 MHz PLL & IPU7 cache sync), `ipu7_fw.bin` (`tools/fetch_firmware.sh`), `surface-webcam` bridge (`tools/build_surface_tools.sh`), `usb/surface/`, `v4l2loopback` |
+| Touchpad with gestures, physical click and precision IDC | Prebuilt in release `sl7-r1` (fetched automatically by `build.sh`; `tools/build_surface_tools.sh` builds from source), `usb/surface/` |
+| Camera (OV02C10 on IPU7) | Prebuilt modules in release `sl7-r1` (`CONFIG_VIDEO_INTEL_IPU7`/`VIDEO_OV02C10`, `kernel/surface/apply.sh`), `ipu7_fw.bin` (`tools/fetch_firmware.sh` / `build.sh`), `surface-webcam` bridge, `usb/surface/`, `v4l2loopback` |
 | Sleep, lid close/open guard & power profiles | `usb/surface/sleep-guard.sh` |
 | Bluetooth | nothing extra |
 | Touchscreen, suspend/resume | nothing beyond the rows above (tested by hand on the laptop) |

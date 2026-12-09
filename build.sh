@@ -192,8 +192,10 @@ OPEN_ALPHA_CFG="THERMAL_HAL=0"
 # modules, r5's plus the 7320's camera/PMIC drivers (TPS68470, INT3472, IPU6, OV5675/OV8856, DW9714), USB-C (ucsi_acpi), HDCP
 # (mei_hdcp), intel_pmc_core/PMT, rtw89_8852bt(e), soc_button_array, amd-pmc and mwifiex_sdio. r5 (kernel #42) has no clk-tps68470,
 # and on a Latitude 7320 hwdetect.sh then loaded no driver at all (no i915: black screen, SurfaceFlinger "no suitable EGLConfig").
-REL=https://github.com/linuxkid473/gbos-x86/releases/download/v43   # release v43: upload build/dl/$MODS
-MODS=gbos86-modules-6.18.21-gbos-whl-r7.tar.xz;            MODS_SHA=4da2ab0299d308fcef6e4ec899c6b4c27fd15612ac32b3253ac118b9a673f054
+REL=https://github.com/n0white/gbos-x86/releases/download/sl7-r1
+MODS=gbos86-modules-6.18.21-gbos-whl-sl7-r1.tar.xz;        MODS_SHA=98d422dc59c18181e39a4b3d8558167525e16ca72fb79d1244bc18ce49197cc6
+REL_ST=https://github.com/n0white/gbos-x86/releases/download/sl7-r1
+ST=gbos86-surface-tools-sl7-r1.tar.xz;                      ST_SHA=5caddb0141786e72ef9c0b48b257e84aeb6a6e5a23459ddabd8389e86a907ce4
 REL_FW=https://github.com/linuxkid473/gbos-x86/releases/download/v35
 FW=gbos86-firmware-12dfe670-sof2026.09.2-r4.tar.xz;        FW_SHA=8ad4ce620194e6555fe747bff95eb75b74c3c8f198ff7e3d5280c02f37bb1463
 # KernelSU's userspace (the kernel part is built into the kernel, see kernel/kernelsu/): the manager app and the daemon.
@@ -230,13 +232,16 @@ sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' '
 # The module tree has to be the one built with usb/out/BOOTX64.EFI: its directory is named after the kernel's release (usb/hwdetect.sh binds
 # gbos/modules/lib/modules/$(uname -r)) and a tree from another build is rejected by the kernel (module signature, symbol CRCs).
 KREL=$(grep -a -m1 -o '[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*-gbos-whl+\{0,1\} (' usb/out/BOOTX64.EFI 2>/dev/null | sed 's/ ($//')
-# ucsi_acpi.ko is new in r7, so a checkout that still holds r5 or r6 fetches r7.
+# Require both r7's ucsi_acpi.ko and SL7's intel-ipu7-isys.ko / ov02c10.ko so an older tree upgrades cleanly to sl7-r1.
 have_mods() {
-  [ -n "$KREL" ] && {
-    [ -f "usb/modules/lib/modules/$KREL/kernel/drivers/usb/typec/ucsi/ucsi_acpi.ko" ] || \
-    [ -f "usb/modules/lib/modules/${KREL}+/kernel/drivers/usb/typec/ucsi/ucsi_acpi.ko" ] || \
-    [ -f "usb/modules/lib/modules/${KREL%+}/kernel/drivers/usb/typec/ucsi/ucsi_acpi.ko" ]
-  }
+  [ -n "$KREL" ] || return 1
+  for _kr in "$KREL" "${KREL}+" "${KREL%+}"; do
+    [ -f "usb/modules/lib/modules/$_kr/kernel/drivers/usb/typec/ucsi/ucsi_acpi.ko" ] &&
+    [ -f "usb/modules/lib/modules/$_kr/kernel/drivers/staging/media/ipu7/intel-ipu7-isys.ko" ] &&
+    [ -f "usb/modules/lib/modules/$_kr/kernel/drivers/media/i2c/ov02c10.ko" ] &&
+    return 0
+  done
+  return 1
 }
 have_swr() { [ -f usb/patched/vulkan.swiftshader.so ]; }
 have_upd() { [ -f usb/gbos86-updater.apk ]; }
@@ -279,6 +284,9 @@ have_swr || NEED="$NEED\n  - $SWR (software GPU driver for AMD graphics, 6 MB, f
 want_radv && NEED="$NEED\n  - $RADV (AMD GPU Vulkan driver RADV, from this project's GitHub release; GBOS_RADV=0 to skip)"
 have_ksu || NEED="$NEED\n  - $KSU_APK + $KSUD (19 MB, from the KernelSU release on GitHub)"
 have_upd || NEED="$NEED\n  - $UPD (the gbOS86 Updater app for over-the-air updates, 0.3 MB, from this project's GitHub release)"
+if ! have_surface_tools && [ "${GBOS_SURFACE_TOOLS:-1}" != 0 ] && [ "${GBOS_SURFACE_TOOLS_BUILD:-0}" != 1 ]; then
+  NEED="$NEED\n  - $ST (Surface Laptop 7 iptsd/surface-webcam helpers, 1.2 MB, from release sl7-r1; GBOS_SURFACE_TOOLS_BUILD=1 builds from source)"
+fi
 # Open-Source Reimplementation (Alpha): the thermal HAL binary comes from release thermal-r1 (or, with GBOS_THERMAL_BUILD=1, is built here
 # from thermal/ with the NDK and the Linux SDK's aidl, in docker).
 OPEN_NDK=${GBOS_ANDROID_DIR:-$HOME/Android}/ndk/android-ndk-r27d/toolchains/llvm/prebuilt/linux-x86_64/bin/clang
@@ -429,10 +437,12 @@ fi
 
 if ! have_surface_tools && [ "${GBOS_SURFACE_TOOLS:-1}" != 0 ]; then
   say "Surface helper binaries (iptsd, iptsd-check-device, surface-webcam)"
-  if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+  if [ "${GBOS_SURFACE_TOOLS_BUILD:-0}" != 1 ] && fetch "$REL_ST/$ST" "build/dl/$ST" "$ST_SHA" && tar -xJf "build/dl/$ST" -C usb; then
+    chmod 0755 usb/surface/iptsd usb/surface/iptsd-check-device usb/surface/surface-webcam
+  elif command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
     sh tools/build_surface_tools.sh || printf '\nWARNING: tools/build_surface_tools.sh failed; Surface touchpad/webcam binaries missing.\n'
   else
-    printf '\nWARNING: docker not available; skipping tools/build_surface_tools.sh (Surface touchpad/webcam binaries missing).\n'
+    printf '\nWARNING: could not fetch %s and docker is unavailable; Surface touchpad/webcam binaries missing.\n' "$ST"
   fi
 fi
 if [ -n "$KREL" ] && [ -d "usb/modules/lib/modules/$KREL" ] &&
