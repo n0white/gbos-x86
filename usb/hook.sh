@@ -2326,9 +2326,11 @@ if [ -f $G/audio/gbos-hda-pch/audio_config.xml ]; then
       fi
       _sp=$(tr -d ' \r\n' < $G/surface/speaker_profile 2>/dev/null)
       [ -n "$_sp" ] || _sp=bass
-      if [ "$_sp" != flat ] && [ -f "$G/audio/dsp/dsp_${_sp}.ini" ]; then
-        cp "$G/audio/dsp/dsp_${_sp}.ini" /tmp/gbos-audio/$AC/dsp.ini \
-          && log "hook: audio speaker DSP profile ($_sp) for the Surface Laptop 7 installed"
+      _dspx=
+      grep -qsx '2496x1664' /sys/class/drm/card*-eDP-1/modes 2>/dev/null && [ -f "$G/audio/dsp/dsp_15_${_sp}.ini" ] && _dspx="15_"
+      if [ "$_sp" != flat ] && [ -f "$G/audio/dsp/dsp_${_dspx}${_sp}.ini" ]; then
+        cp "$G/audio/dsp/dsp_${_dspx}${_sp}.ini" /tmp/gbos-audio/$AC/dsp.ini \
+          && log "hook: audio speaker DSP profile (${_dspx}${_sp}) for the Surface Laptop 7 installed"
       fi
     fi
     if [ "$CID" = sofsoundwire ] && [ -f $G/audio/mixer_paths_latitude_7320.xml ] \

@@ -6,6 +6,11 @@
 	     for machines without that ghost (controls the card doesn't have are skipped by audio_route).
 	     The headset mic is the jack codec's FU0F capture. Headphone needs nothing: jack detection enables the pin. -->
 	<path name="Speaker">
+		<ctl name="Speaker Switch" value="1" />
+		<ctl name="rt1320-1 RX Channel Select" value="L,R" />
+		<ctl name="rt1320-2 RX Channel Select" value="L,R" />
+		<ctl name="rt1320-1 FU21 Playback Volume" value="87 87" />
+		<ctl name="rt1320-2 FU21 Playback Volume" value="87 87" />
 		<ctl name="rt1320-1 OT23 L Switch" value="1" />
 		<ctl name="rt1320-1 OT23 R Switch" value="1" />
 		<ctl name="rt1320-2 OT23 L Switch" value="1" />
@@ -19,9 +24,9 @@
 	</path>
 	<path name="InternalMic">
 		<ctl name="rt1320-1 FU Capture Switch" value="1 1 1 1" />
-		<ctl name="rt1320-1 FU Capture Volume" value="50 50 50 50" />
+		<ctl name="rt1320-1 FU Capture Volume" value="54 54 54 54" />
 		<ctl name="rt1320-2 FU Capture Switch" value="1 1 1 1" />
-		<ctl name="rt1320-2 FU Capture Volume" value="50 50 50 50" />
+		<ctl name="rt1320-2 FU Capture Volume" value="54 54 54 54" />
 	</path>
 	<path name="HDMI1">
 	</path>

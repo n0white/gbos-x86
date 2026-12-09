@@ -25,9 +25,12 @@ echo "$want" > $CUR
 if [ "$want" = flat ]; then
   rm -f $T/dsp.ini $L/dsp.ini
 else
-  [ -f "$P/dsp_$want.ini" ] || { echo "missing $P/dsp_$want.ini"; exit 1; }
-  cp -f "$P/dsp_$want.ini" $T/dsp.ini
-  [ -d $L ] && { cp -f "$P/dsp_$want.ini" $L/dsp.ini; chmod 0644 $L/dsp.ini; }
+  dspx=
+  grep -qsx '2496x1664' /sys/class/drm/card*-eDP-1/modes 2>/dev/null && [ -f "$P/dsp_15_$want.ini" ] && dspx="15_"
+  src="$P/dsp_${dspx}${want}.ini"
+  [ -f "$src" ] || { echo "missing $src"; exit 1; }
+  cp -f "$src" $T/dsp.ini
+  [ -d $L ] && { cp -f "$src" $L/dsp.ini; chmod 0644 $L/dsp.ini; }
 fi
 # Restart only the audio HAL (never touches the sound driver); skip when nothing is live yet
 [ -d $L ] && [ "$2" != norestart ] && setprop ctl.restart vendor.audio-hal-aidl
