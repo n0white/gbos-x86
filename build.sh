@@ -207,7 +207,7 @@ KSUD=ksud-x86_64-linux-android;                             KSUD_SHA=5324a1e8f2f
 # signed with the project's app key (never committed); release updater-r1 holds the signed build, so images built here get it too.
 # A build you made yourself (usb/gbos86-updater.apk present) is left alone.
 REL_UPD=https://github.com/n0white/gbos-x86/releases/download/updater-r1
-UPD=gbos86-updater-2.1.apk;                                 UPD_SHA=fad8dc6f412bee3494e3c046d1318d005d8bbc7a91ac56d28a46482a7a98f736
+UPD=gbos86-updater-2.2.apk;                                 UPD_SHA=4561efbdaf2e99fef3279702e29b053a938215373fe7ad5258e223e108ddb484
 # Open thermal HAL (thermal/, Open-Source Reimplementation Alpha option): a prebuilt binary from release thermal-r1, pinned by sha256, so the
 # option needs no NDK. GBOS_THERMAL_BUILD=1 builds it from source instead (thermal/fetch_ndk.sh + thermal/build.sh). A usb/gbos_thermal_hal
 # you built yourself is left alone.
