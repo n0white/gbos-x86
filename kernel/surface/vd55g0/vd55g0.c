@@ -2205,7 +2205,6 @@ static int vd55g0_probe(struct i2c_client *client)
 		return ret;
 	}
 
-skip_endpoint:
 	sensor->xclk = devm_clk_get_optional(dev, NULL);
 	if (IS_ERR(sensor->xclk)) {
 		dev_err(dev, "failed to get xclk\n");

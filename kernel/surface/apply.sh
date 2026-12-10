@@ -146,13 +146,13 @@ EOF
 # ST VD55G0 IR sensor + flood emitter driver (Surface Laptop 7 / Surface Pro 11 Intel)
 if [ -f "$P/vd55g0/vd55g0.c" ]; then
   cp -f "$P/vd55g0/vd55g0.c" drivers/media/i2c/vd55g0.c
+  [ -f "$P/vd55g0/vd55g0_patches.h" ] && cp -f "$P/vd55g0/vd55g0_patches.h" drivers/media/i2c/vd55g0_patches.h
   python3 - drivers/media/i2c/Kconfig drivers/media/i2c/Makefile <<'EOF_VD'
 import sys
 kcfg_p, mk_p = sys.argv[1], sys.argv[2]
 kcfg = open(kcfg_p).read()
 if 'config VIDEO_VD55G0' not in kcfg:
-    anchor = 'config VIDEO_OV02C10
-'
+    anchor = 'config VIDEO_OV02C10\n'
     entry = '''config VIDEO_VD55G0
 	tristate "STMicroelectronics VD55G0 IR sensor support"
 	depends on I2C && VIDEO_DEV
@@ -167,11 +167,9 @@ if 'config VIDEO_VD55G0' not in kcfg:
     open(kcfg_p, 'w').write(kcfg.replace(anchor, entry + anchor, 1))
 mk = open(mk_p).read()
 if 'CONFIG_VIDEO_VD55G0' not in mk:
-    anchor_m = 'obj-$(CONFIG_VIDEO_OV02C10) += ov02c10.o
-'
+    anchor_m = 'obj-$(CONFIG_VIDEO_OV02C10) += ov02c10.o\n'
     assert anchor_m in mk, 'missing CONFIG_VIDEO_OV02C10 in Makefile'
-    open(mk_p, 'w').write(mk.replace(anchor_m, anchor_m + 'obj-$(CONFIG_VIDEO_VD55G0) += vd55g0.o
-', 1))
+    open(mk_p, 'w').write(mk.replace(anchor_m, anchor_m + 'obj-$(CONFIG_VIDEO_VD55G0) += vd55g0.o\n', 1))
 EOF_VD
   echo "surface: installed drivers/media/i2c/vd55g0.c"
 fi

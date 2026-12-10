@@ -44,8 +44,9 @@ fi
 
 docker run --rm -i --platform linux/amd64 -v "$VOL":/build -v "$ROOT":/host:ro -v "$W":/cfg gbos-kbuild bash -s <<EOF
 set -e
-[ -x $C/bin/clang-22 ] || { echo "missing clang-22 in $C (set CLANG_DIR to an installed toolchain)" >&2; exit 1; }
-export PATH=$C/bin:\$PATH LD_LIBRARY_PATH=$C/lib:\$LD_LIBRARY_PATH
+CLANG="$C"; [ -x "\$CLANG/bin/clang-22" ] || [ ! -x /build/inputs/clang-r584948b/bin/clang-22 ] || CLANG=/build/inputs/clang-r584948b
+[ -x "$CLANG/bin/clang-22" ] || { echo "missing clang-22 in \$CLANG (set CLANG_DIR to an installed toolchain)" >&2; exit 1; }
+export PATH="\$CLANG/bin:\$PATH" LD_LIBRARY_PATH="\$CLANG/lib:\$LD_LIBRARY_PATH"
 # KernelSU reads its version from its own git checkout; the volume's files are root's, the
 # checkout on the host is not, so git would refuse it without this.
 git config --global --add safe.directory /build/inputs/KernelSU
@@ -86,27 +87,27 @@ cp /build/out/.config.new /build/out/.config
 /build/src/scripts/config --file /build/out/.config \\
   --set-str CMDLINE "\$(cat /host/kernel/isa_emu_patch/generic_cmdline.txt)" \\
   --set-str INITRAMFS_SOURCE ""
-make -C /build/src O=/build/out ARCH=x86_64 LLVM=$C/bin/ CC=$C/bin/clang-22 olddefconfig > /dev/null
+make -C /build/src O=/build/out ARCH=x86_64 LLVM="\$CLANG/bin/" CC="\$CLANG/bin/clang-22" olddefconfig > /dev/null
 
 # 3. the kernel and the modules
-make -C /build/src O=/build/out ARCH=x86_64 LLVM=$C/bin/ CC=$C/bin/clang-22 -j$JOBS bzImage modules
+make -C /build/src O=/build/out ARCH=x86_64 LLVM="\$CLANG/bin/" CC="\$CLANG/bin/clang-22" -j$JOBS bzImage modules
 
 # 3b. out-of-tree v4l2loopback module (Surface Laptop 7 webcam bridge)
 if [ -f /host/kernel/v4l2loopback/Makefile ]; then
   rm -rf /tmp/v4l2loopback && cp -r /host/kernel/v4l2loopback /tmp/v4l2loopback
-  make -C /build/src O=/build/out M=/tmp/v4l2loopback ARCH=x86_64 LLVM=$C/bin/ CC=$C/bin/clang-22 -j$JOBS modules
-  $C/bin/llvm-strip --strip-unneeded /tmp/v4l2loopback/v4l2loopback.ko
+  make -C /build/src O=/build/out M=/tmp/v4l2loopback ARCH=x86_64 LLVM="\$CLANG/bin/" CC="\$CLANG/bin/clang-22" -j$JOBS modules
+  \$CLANG/bin/llvm-strip --strip-unneeded /tmp/v4l2loopback/v4l2loopback.ko
   cp /tmp/v4l2loopback/v4l2loopback.ko /build/out/v4l2loopback.ko
 fi
 
 # 4. the stage0 initramfs (busybox + init + the modules stage0 loads) and the kernel with it
 rm -rf /build/modroot_all
-make -C /build/src O=/build/out ARCH=x86_64 LLVM=$C/bin/ CC=$C/bin/clang-22 \\
+make -C /build/src O=/build/out ARCH=x86_64 LLVM="\$CLANG/bin/" CC="\$CLANG/bin/clang-22" \\
   modules_install INSTALL_MOD_PATH=/build/modroot_all INSTALL_MOD_STRIP=1 > /dev/null
 sh /host/kernel/make_stage0_initramfs.sh /build/modroot_all /build/out/gbos_stage0.cpio
 /build/src/scripts/config --file /build/out/.config --set-str INITRAMFS_SOURCE /build/out/gbos_stage0.cpio
-make -C /build/src O=/build/out ARCH=x86_64 LLVM=$C/bin/ CC=$C/bin/clang-22 olddefconfig > /dev/null
-make -C /build/src O=/build/out ARCH=x86_64 LLVM=$C/bin/ CC=$C/bin/clang-22 -j$JOBS bzImage
+make -C /build/src O=/build/out ARCH=x86_64 LLVM="\$CLANG/bin/" CC="\$CLANG/bin/clang-22" olddefconfig > /dev/null
+make -C /build/src O=/build/out ARCH=x86_64 LLVM="\$CLANG/bin/" CC="\$CLANG/bin/clang-22" -j$JOBS bzImage
 echo "BUILD OK"
 EOF
 

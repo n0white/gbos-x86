@@ -46,8 +46,8 @@ Subject: [PATCH] platform/x86/intel/int3472: support 0x10 dovdd supply and _DEP 
  		case INT3472_GPIO_TYPE_POWER_ENABLE:
  			second_sensor = int3472->quirks.avdd_second_sensor;
  			fallthrough;
-+			case INT3472_GPIO_TYPE_DOVDD:
- 	case INT3472_GPIO_TYPE_HANDSHAKE:
++		case INT3472_GPIO_TYPE_DOVDD:
+ 		case INT3472_GPIO_TYPE_HANDSHAKE:
  			ret = skl_int3472_register_regulator(int3472, gpio, enable_time_us,
  							     con_id, second_sensor);
 @@ -430,6 +436,36 @@

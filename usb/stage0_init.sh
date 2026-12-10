@@ -40,6 +40,18 @@ modprobe -q sdhci-pci 2>/dev/null && log "sdhci-pci loaded (eMMC/SD controller)"
 # here ("mmcblk missing"; Android reads the card fine once coldplug loads the same driver). Pulls in rtsx_pci as a dependency.
 modprobe -q rtsx_pci_sdmmc 2>/dev/null && log "rtsx_pci_sdmmc loaded (Realtek SD card reader)"
 
+# Surface Laptop / Pro built-in keyboard (Surface Aggregator + SAM HID) so the
+# boot menu and installer work without plugging in an external USB keyboard.
+case "$(cat /sys/class/dmi/id/sys_vendor 2>/dev/null)" in
+  *Microsoft*)
+    for _sm in pinctrl-intel-platform crc-itu-t surface_aggregator surface_aggregator_registry surface_aggregator_hub surface_hid_core surface_hid; do
+      modprobe -q "$_sm" 2>/dev/null || true
+    done
+    mdev -s
+    log "surface early keyboard modules loaded"
+    ;;
+esac
+
 # Find the gbos volume: the USB stick (label GBOS) or an NVMe/eMMC install (label GBOSSYS, made by
 # gbos/install.sh). The stick wins when present, unless the NVMe install exists and the stick's
 # gbos.cfg doesn't ask for it (MODE=install or BOOT_FROM=stick). NVMe shows up long before USB,

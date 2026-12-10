@@ -86,6 +86,7 @@ edit(UTL,
 
 edit(UTL,
      "\t\t.part_id = 0x1320,\n"
+     "\t\t.name_prefix = \"rt1320\",\n"
      "\t\t.dais = {\n"
      "\t\t\t{\n"
      "\t\t\t\t.direction = {true, false},\n"
@@ -104,6 +105,7 @@ edit(UTL,
      "\t\t},\n"
      "\t\t.dai_num = 1,\n",
      "\t\t.part_id = 0x1320,\n"
+     "\t\t.name_prefix = \"rt1320\",\n"
      "\t\t.dais = {\n"
      "\t\t\t{\n"
      "\t\t\t\t.direction = {true, false},\n"
@@ -165,13 +167,13 @@ edit(DMIC,
      "\tcard->components = devm_kasprintf(card->dev, GFP_KERNEL,\n"
      "\t\t\t\t\t  \"%s mic:%s\", card->components,\n"
      "\t\t\t\t\t  mic_name);\n",
-     "\tif (is_sdw_slave(component->dev))\n"
+     "\tif (component->dev->bus == &sdw_bus_type)\n"
      "\t\tsdw_peripheral = dev_to_sdw_dev(component->dev);\n"
      "\tif (sdw_peripheral &&\n"
      "\t    (sdw_peripheral->id.part_id == 0x1320 || sdw_peripheral->id.part_id == 0x1321)) {\n"
      "\t\tpart_id = sdw_peripheral->id.part_id;\n"
      "\t\tfor_each_card_components(card, component) {\n"
-     "\t\t\tif (!is_sdw_slave(component->dev))\n"
+     "\t\t\tif (component->dev->bus != &sdw_bus_type)\n"
      "\t\t\t\tcontinue;\n"
      "\t\t\tsdw_peripheral = dev_to_sdw_dev(component->dev);\n"
      "\t\t\tif (sdw_peripheral->id.part_id != part_id)\n"

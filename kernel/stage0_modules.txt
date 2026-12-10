@@ -117,3 +117,10 @@ kernel/net/vmw_vsock/vmw_vsock_virtio_transport.ko
 kernel/net/wireless/cfg80211.ko
 kernel/sound/soc/soc-topology-test.ko
 kernel/sound/soc/soc-utils-test.ko
+kernel/drivers/hid/surface-hid/surface_hid.ko
+kernel/drivers/hid/surface-hid/surface_hid_core.ko
+kernel/drivers/pinctrl/intel/pinctrl-intel-platform.ko
+kernel/drivers/platform/surface/aggregator/surface_aggregator.ko
+kernel/drivers/platform/surface/surface_aggregator_hub.ko
+kernel/drivers/platform/surface/surface_aggregator_registry.ko
+kernel/lib/crc/crc-itu-t.ko
