@@ -6,6 +6,65 @@ A line that starts with `#` is switched off. Remove the `#` to switch it on.
 
 ---
 
+## Google build 17068098, FoldLink, a startup menu, and fixes (tested on a Latitude 7320)
+
+**Google build 17068098** (Googlebook OS CL3B.260622.301.R2, security patch 2026-12-01) is now the build gbOS86 is
+made from. Laptops with the Updater get it through Google's small update package (see the entry above). A Latitude 7320
+went from 16833189 to 17068098 that way on 2026-12-07: all 5 gbOS86 patches applied and Android started normally.
+
+**FoldLink 5.0.1** (GPL-3.0) is installed with the other bundled apps: it shows and controls your phone on the laptop
+over Wireless ADB or USB-C.
+
+**Startup menu:** on dual-boot laptops, `Setup-Boot-Menu.bat` (on the stick's GBOS drive) installs a rEFInd menu to
+choose between Windows and gbOS86 at power-on; `Restart-to-gbOS86.bat` restarts Windows straight into gbOS86.
+
+**Other changes:**
+- `./build.sh` checks each of Google's partitions it takes from the recovery image against the sizes and checksums
+  recorded for this build (`lapis/parts.sha256`), so a new Google build no longer waits for a checksum of the whole 7.8 GB image.
+- The gbOS86 partition's "not cleanly closed" flag is now cleared before shutdown, which is what made Windows offer to
+  "repair" it after a gbOS86 session.
+- gbOS86 ships its own build of the encryption library (BoringSSL) in place of Google's copies.
+- Older Intel graphics (Gen 7.5/8, Haswell/Broadwell) can draw with Mesa's hasvk Vulkan driver instead of the CPU
+  (`GPU_VULKAN=hasvk`, picked automatically when the driver is on the stick).
+- `NATIVE_BRIDGE` (how phone-only ARM apps run) can also be changed in the Updater's Boot options. `berberis` still
+  works as a value and means the same as `ndk`.
+- A persistent USB stick written with Rufus/Etcher grows its data partition to the whole stick at the first start
+  (`DATA_GROW=0` turns it off).
+
+---
+
+## Updater: new Google builds from Google's small update package (not working on a laptop yet)
+
+**What it is:** when a gbOS86 update brings a new Google build, the Updater app used to download Google's whole
+recovery image (about 7.7 GB). It can now build the new system from Google's own small update package from the build
+you already have (about 115 MB), when the project has published a signed list of those packages. If that fails, it
+still takes the full image.
+
+gbOS86 blocks Google's update servers so Google's own system updates never try to install (`BLOCK_OTA=1`, the
+default). Those servers also hold the small packages, so the Updater lifts the block only while it downloads one, and
+puts it back right after. A restart restores the block anyway. Settings stay as they are.
+
+On a Latitude 7320 the first try stopped at the block (fixed here); the download itself has not run on a laptop yet.
+If both ways fail, the Updater's error now says why each one failed.
+
+---
+
+## Update (menu 1) grows an 8 GiB system partition to 12 GiB
+
+**Who needs it:** gbOS86 installed on the laptop's disk before December 2026 has an 8 GiB system partition
+(GBOSSYS). The Updater app needs 12 GiB to install a new Google build, so on those laptops it stops with "not enough
+space". New installs already get 12 GiB.
+
+**What it does:** boot a stick made today and choose **1) Update**. When the system partition is smaller than 12 GiB it
+explains this and asks you to type `GROW`. Android's data partition then gives 12 GiB from its end (your apps, accounts
+and settings stay), a new 12 GiB system partition is made there, every file is copied and checked, and the old one is
+removed. It takes about 5 to 15 minutes; keep the charger plugged in (it refuses to start on battery). If the power goes
+out, booting the stick again finishes the job. On a laptop that also has Windows, the old 8 GiB become unallocated space
+right after Windows' C: drive, and Windows Disk Management can add them to C:. Anything other than `GROW` updates as
+before without growing; `GROW_GBOSSYS=0` in `gbos/gbos.cfg` never asks. The data partition needs 16 GiB free.
+
+---
+
 ## Open thermal HAL is now the default (not tested on hardware yet)
 
 **What it is:** Google's temperature service for Android is written for Google's own laptop. On other laptops it
