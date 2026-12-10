@@ -46,4 +46,34 @@ NATIVE_BRIDGE=bogus
 mk AuthenticAMD libhoudini.so "$both"; gbos_native_bridge_apply "$T/new"
 check "an unknown value acts as auto" '[ "$(prop)" = libndk_translation.so ]'
 
+# Surface Laptop 7 + patched Berberis VDSO tests
+mkdir -p "$T/g/patched"
+printf 'PATCHED_VDSO' > "$T/g/patched/libnative_bridge_vdso.so"
+echo "Surface Laptop 7" > "$T/dmi"
+G=$T/g; DMI_PRODUCT=$T/dmi
+
+mk_vdso() {
+  mk "$1" "$2" "$3"
+  mkdir -p "$T/new/system/lib64/berberis/arm64" "$T/new/system/lib64/arm64" "$T/new/system/etc/init"
+  printf 'ORIG_VDSO' > "$T/new/system/lib64/berberis/arm64/libnative_bridge_vdso.so"
+  printf 'ORIG_VDSO' > "$T/new/system/lib64/arm64/libnative_bridge_vdso.so"
+  cat > "$T/new/system/etc/init/berberis_arm_or_arm64.rc" <<'RC'
+on property:ro.dalvik.vm.native.bridge=libndk_translation.so && property:ro.berberis.is_2nd_native_bridge=true
+    mount none /system/lib64/berberis/arm64 /system/lib64/arm64 bind
+RC
+}
+
+unset NATIVE_BRIDGE
+mk_vdso GenuineIntel libhoudini.so "$both"; gbos_native_bridge_apply "$T/new"
+check "auto on Intel Surface with patched VDSO picks Berberis" '[ "$(prop)" = libndk_translation.so ]'
+check "patched VDSO mounted over berberis/arm64 and arm64" \
+  '[ "$(cat "$T/new/system/lib64/berberis/arm64/libnative_bridge_vdso.so")" = PATCHED_VDSO ] && [ "$(cat "$T/new/system/lib64/arm64/libnative_bridge_vdso.so")" = PATCHED_VDSO ]'
+check "berberis_arm_or_arm64.rc gets VDSO bind mount" \
+  'grep -qF "mount none /system/lib64/berberis/arm64/libnative_bridge_vdso.so /system/lib64/arm64/libnative_bridge_vdso.so bind" "$T/new/system/etc/init/berberis_arm_or_arm64.rc"'
+
+NATIVE_BRIDGE=houdini
+mk_vdso GenuineIntel libhoudini.so "$both"; gbos_native_bridge_apply "$T/new"
+check "NATIVE_BRIDGE=houdini on Surface keeps Houdini and leaves VDSO/rc untouched" \
+  '[ "$(prop)" = libhoudini.so ] && [ "$(cat "$T/new/system/lib64/berberis/arm64/libnative_bridge_vdso.so")" = ORIG_VDSO ] && ! grep -q "libnative_bridge_vdso.so" "$T/new/system/etc/init/berberis_arm_or_arm64.rc"'
+
 [ "$fails" = 0 ] && echo NATIVE_BRIDGE_TEST_PASS || { echo "$fails check(s) failed"; exit 1; }

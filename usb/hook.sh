@@ -2135,11 +2135,20 @@ gbos_native_bridge_pick() {
   case "${NATIVE_BRIDGE:-auto}" in
     houdini|libhoudini.so) echo houdini;;
     ndk|berberis|libndk_translation.so) echo ndk;;   # berberis / the library names: main's earlier spelling (XPS 13 9310, bb0ad6c)
-    *) if grep -q 'AuthenticAMD' "${CPUINFO:-/proc/cpuinfo}" 2>/dev/null; then echo ndk; else echo houdini; fi;;
+    *)
+      if grep -q 'AuthenticAMD' "${CPUINFO:-/proc/cpuinfo}" 2>/dev/null; then
+        echo ndk
+      elif grep -qi 'Surface' "${DMI_PRODUCT:-/sys/class/dmi/id/product_name}" 2>/dev/null \
+        && [ -n "${G:-}" ] && [ -f "$G/patched/libnative_bridge_vdso.so" ]; then
+        echo ndk
+      else
+        echo houdini
+      fi
+      ;;
   esac
 }
 # $1 = root of the mounted Android partitions (/new). Rewrites ro.dalvik.vm.native.bridge in the prop files that name the
-# other bridge (bind-mounted copies; the erofs images are untouched).
+# other bridge (bind-mounted copies; the erofs images are untouched), and bind-mounts our patched Berberis VDSO when active.
 gbos_native_bridge_apply() {
   _nb_want=$(gbos_native_bridge_pick)
   case "$_nb_want" in ndk) _nb_lib=libndk_translation.so; _nb_old=libhoudini.so;; *) _nb_lib=libhoudini.so; _nb_old=libndk_translation.so;; esac
@@ -2156,6 +2165,25 @@ gbos_native_bridge_apply() {
       && log "hook: native bridge: switched to $_nb_lib in ${_nb_f#$1} (NATIVE_BRIDGE=${NATIVE_BRIDGE:-auto})"
   done
   [ "$_nb_i" = 0 ] && log "hook: native bridge: $_nb_lib (no prop file named $_nb_old; NATIVE_BRIDGE=${NATIVE_BRIDGE:-auto})"
+  if [ "$_nb_want" = ndk ] && [ -n "${G:-}" ] && [ -f "$G/patched/libnative_bridge_vdso.so" ]; then
+    for _nb_vdso in "$1/system/lib64/berberis/arm64/libnative_bridge_vdso.so" "$1/system/lib64/arm64/libnative_bridge_vdso.so"; do
+      [ -f "$_nb_vdso" ] && mount --bind "$G/patched/libnative_bridge_vdso.so" "$_nb_vdso" \
+        && log "hook: native bridge: patched VDSO mounted at ${_nb_vdso#$1}"
+    done
+    _nb_rc="$1/system/etc/init/berberis_arm_or_arm64.rc"
+    if [ -f "$_nb_rc" ] \
+      && grep -q 'mount none /system/lib64/berberis/arm64 /system/lib64/arm64 bind' "$_nb_rc" 2>/dev/null \
+      && ! grep -q 'libnative_bridge_vdso\.so' "$_nb_rc" 2>/dev/null; then
+      awk '
+        { print }
+        /mount none \/system\/lib64\/berberis\/arm64 \/system\/lib64\/arm64 bind/ {
+          print "    mount none /system/lib64/berberis/arm64/libnative_bridge_vdso.so /system/lib64/arm64/libnative_bridge_vdso.so bind"
+        }
+      ' "$_nb_rc" > "${TMPDIR:-/tmp}/berberis_arm_or_arm64.rc" \
+        && cp "${TMPDIR:-/tmp}/berberis_arm_or_arm64.rc" "$_nb_rc" \
+        && log "hook: native bridge: added VDSO bind mount to /system/etc/init/berberis_arm_or_arm64.rc"
+    fi
+  fi
   return 0
 }
 # --- end native bridge ---
