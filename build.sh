@@ -248,6 +248,15 @@ have_upd() { [ -f usb/gbos86-updater.apk ]; }
 have_surface_tools() { [ -x usb/surface/iptsd ] && [ -x usb/surface/iptsd-check-device ] && [ -x usb/surface/surface-webcam ]; }
 IPU7_FW_URL=https://raw.githubusercontent.com/intel/ipu7-camera-bins/c538fdcb224ab877f155726fcf4bcba6580c9d94/lib/firmware/intel/ipu/ipu7_fw.bin
 IPU7_FW_SHA=d9f5751638a5e4e3eba32fdffb9043425ffd1451e9b9d96d767b489a4b71b80d
+# Surface Laptop 7 IR Face Unlock runtime (ONNX Runtime Android x86_64 + YuNet + SFace int8)
+ORT_AAR_URL=https://repo1.maven.org/maven2/com/microsoft/onnxruntime/onnxruntime-android/1.20.0/onnxruntime-android-1.20.0.aar
+ORT_AAR_SHA=07a8f71ef890afed8c6087a56220e6d558a492804276ee2dd7cb7f6262242027
+ORT_SO_SHA=047705ab42981a4884eec435f60cc1a311e40414cd52fa2f252da2b473756844
+YUNET_URL=https://raw.githubusercontent.com/opencv/opencv_zoo/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx
+YUNET_SHA=8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4
+SFACE_URL=https://raw.githubusercontent.com/opencv/opencv_zoo/main/models/face_recognition_sface/face_recognition_sface_2021dec_int8bq.onnx
+SFACE_SHA=fb143eea07838aa532d1c95df5f69899974ea0140e1fba05e94204be13ed74ee
+have_face_models() { [ -s usb/face/libonnxruntime.so ] && [ -s usb/face/yunet.onnx ] && [ -s usb/face/sface_int8.onnx ]; }
 want_radv() { [ -n "$RADV_SHA" ] && [ "${GBOS_RADV:-1}" != 0 ] && [ ! -f usb/patched/vulkan.radv.so ]; }
 have_ksu() { [ -f usb/ksu/manager.apk ] && [ -f usb/ksu/ksud ]; }
 have_parts() {
@@ -286,6 +295,9 @@ have_ksu || NEED="$NEED\n  - $KSU_APK + $KSUD (19 MB, from the KernelSU release 
 have_upd || NEED="$NEED\n  - $UPD (the gbOS86 Updater app for over-the-air updates, 0.3 MB, from this project's GitHub release)"
 if ! have_surface_tools && [ "${GBOS_SURFACE_TOOLS:-1}" != 0 ] && [ "${GBOS_SURFACE_TOOLS_BUILD:-0}" != 1 ]; then
   NEED="$NEED\n  - $ST (Surface Laptop 7 iptsd/surface-webcam helpers, 1.2 MB, from release sl7-r1; GBOS_SURFACE_TOOLS_BUILD=1 builds from source)"
+fi
+if ! have_face_models && [ "${GBOS_FACE_UNLOCK:-1}" != 0 ]; then
+  NEED="$NEED\n  - ONNX Runtime 1.20.0 + YuNet/SFace models (~29 MB, for Surface Laptop 7 IR Face Unlock; GBOS_FACE_UNLOCK=0 to skip)"
 fi
 # Open-Source Reimplementation (Alpha): the thermal HAL binary comes from release thermal-r1 (or, with GBOS_THERMAL_BUILD=1, is built here
 # from thermal/ with the NDK and the Linux SDK's aidl, in docker).
@@ -444,6 +456,32 @@ if ! have_surface_tools && [ "${GBOS_SURFACE_TOOLS:-1}" != 0 ]; then
   else
     printf '\nWARNING: could not fetch %s and docker is unavailable; Surface touchpad/webcam binaries missing.\n' "$ST"
   fi
+fi
+if [ -x usb/surface/surface-webcam ] && [ -f kernel/surface-webcam.c ] && ! grep -qa 'cam_ir_preview_active' usb/surface/surface-webcam 2>/dev/null; then
+  say "Rebuilding surface-webcam from kernel/surface-webcam.c (with IR Face preview)"
+  if command -v gcc >/dev/null 2>&1 && gcc -O3 -static -o usb/surface/surface-webcam.new kernel/surface-webcam.c -lm 2>/dev/null; then
+    strip usb/surface/surface-webcam.new 2>/dev/null || true
+    mv usb/surface/surface-webcam.new usb/surface/surface-webcam && chmod 0755 usb/surface/surface-webcam
+  elif command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+    docker run --rm --platform linux/amd64 -v "$PWD:/repo" -e HOSTUID="$(id -u)" -e HOSTGID="$(id -g)" debian:trixie sh -c \
+      'DEBIAN_FRONTEND=noninteractive apt-get update -qq && apt-get install -y -qq --no-install-recommends gcc libc6-dev >/dev/null && gcc -O3 -static -o /repo/usb/surface/surface-webcam /repo/kernel/surface-webcam.c -lm && strip /repo/usb/surface/surface-webcam && chown $HOSTUID:$HOSTGID /repo/usb/surface/surface-webcam' \
+      || printf '\nWARNING: could not rebuild surface-webcam with IR preview support.\n'
+  else
+    rm -f usb/surface/surface-webcam.new
+    printf '\nWARNING: usb/surface/surface-webcam lacks IR preview support (need static gcc or docker).\n'
+  fi
+fi
+if ! have_face_models && [ "${GBOS_FACE_UNLOCK:-1}" != 0 ]; then
+  say "Surface Laptop 7 IR Face Unlock runtime (ONNX Runtime 1.20.0 + YuNet + SFace)"
+  fetch "$ORT_AAR_URL" "build/dl/onnxruntime-android-1.20.0.aar" "$ORT_AAR_SHA"
+  python3 -c 'import zipfile, sys
+with zipfile.ZipFile("build/dl/onnxruntime-android-1.20.0.aar") as z:
+    open("usb/face/libonnxruntime.so", "wb").write(z.read("jni/x86_64/libonnxruntime.so"))' || die "failed to extract libonnxruntime.so"
+  [ "$(sha usb/face/libonnxruntime.so)" = "$ORT_SO_SHA" ] || die "checksum mismatch for usb/face/libonnxruntime.so"
+  chmod 0644 usb/face/libonnxruntime.so
+  fetch "$YUNET_URL" "usb/face/yunet.onnx" "$YUNET_SHA"
+  fetch "$SFACE_URL" "usb/face/sface_int8.onnx" "$SFACE_SHA"
+  chmod 0644 usb/face/yunet.onnx usb/face/sface_int8.onnx
 fi
 if [ -n "$KREL" ] && [ -d "usb/modules/lib/modules/$KREL" ] &&
    [ ! -f "usb/modules/lib/modules/$KREL/kernel/drivers/staging/media/ipu7/intel-ipu7-isys.ko" ] &&

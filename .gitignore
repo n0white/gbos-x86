@@ -31,6 +31,11 @@
 /usb/surface/iptsd
 /usb/surface/iptsd-check-device
 /usb/surface/surface-webcam
+# SL7 IR Face Unlock runtime libraries/models downloaded by build.sh (not committed)
+/usb/face/libonnxruntime.so
+/usb/face/yunet.onnx
+/usb/face/sface_int8.onnx
+/face/out/
 /usb/audio/tinymix
 /usb/modroot/
 /usb/stage0.cpio

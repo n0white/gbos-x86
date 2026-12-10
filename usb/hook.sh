@@ -372,6 +372,72 @@ gbos_settings_updater_entry() {
 }
 gbos_settings_updater_entry
 
+# Surface Laptop 7th Edition (Intel) IR Face Unlock: static Settings RRO (fixes enrollment preview offset)
+# and android.hardware.biometrics.face.xml system permission feature declaration.
+# Only runs on SL7 DMI when usb/face/face_daemon.dex is present and FACE_UNLOCK!=0.
+gbos_surface_face_setup() {
+  local _ov_dir _ov_apk _ov_src _fp_dir _fp_xml _fp_src _f
+  case "$(cat /sys/class/dmi/id/product_name 2>/dev/null)" in
+    *"Surface Laptop"*"7th Edition"*) ;;
+    *) return 0 ;;
+  esac
+  [ "${FACE_UNLOCK:-1}" = 0 ] && { log "hook: SL7 Face Unlock disabled (FACE_UNLOCK=0)"; return 0; }
+  [ -s "$G/face/face_daemon.dex" ] && [ -s "$G/face/libonnxruntime.so" ] && [ -x "$G/face/face-run.sh" ] || return 0
+
+  _ov_dir=${NEWROOT:-/new}/vendor/overlay
+  _ov_apk=gbos-face-preview.apk
+  _ov_src=$G/display/$_ov_apk
+  if [ -s "$_ov_src" ] && ! cmp -s "$_ov_src" "$_ov_dir/$_ov_apk" 2>/dev/null; then
+    if ! { cp "$_ov_src" "$_ov_dir/$_ov_apk.part" 2>/dev/null && mv -f "$_ov_dir/$_ov_apk.part" "$_ov_dir/$_ov_apk"; }; then
+      rm -f "$_ov_dir/$_ov_apk.part" 2>/dev/null
+      if mkdir -p /tmp/vfovl && mount --bind "$_ov_dir" /tmp/vfovl && mount -t tmpfs -o mode=0755 tmpfs "$_ov_dir"; then
+        for _f in /tmp/vfovl/*; do
+          [ -e "$_f" ] || continue
+          if [ -L "$_f" ]; then
+            cp -P "$_f" "$_ov_dir/${_f##*/}" 2>/dev/null || true
+          elif [ -f "$_f" ]; then
+            touch "$_ov_dir/${_f##*/}" && mount --bind "$_f" "$_ov_dir/${_f##*/}"               || log "hook: SL7 Face overlay: could not keep ${_f##*/}"
+          fi
+        done
+        cp "$_ov_src" "$_ov_dir/$_ov_apk" && chmod 0644 "$_ov_dir/$_ov_apk"           || log "hook: SL7 Face overlay NOT added (copy failed)"
+      else
+        log "hook: SL7 Face overlay NOT added (cannot make /vendor/overlay writable)"
+      fi
+    else
+      chmod 0644 "$_ov_dir/$_ov_apk"
+    fi
+    [ -f "$_ov_dir/$_ov_apk" ] && log "hook: SL7 Face enroll preview overlay added ($_ov_apk)"
+  fi
+
+  _fp_dir=${NEWROOT:-/new}/system/etc/permissions
+  _fp_xml=android.hardware.biometrics.face.xml
+  _fp_src=$G/face/$_fp_xml
+  if [ -s "$_fp_src" ] && [ ! -f "$_fp_dir/$_fp_xml" ]; then
+    if ! { cp "$_fp_src" "$_fp_dir/$_fp_xml.part" 2>/dev/null && mv -f "$_fp_dir/$_fp_xml.part" "$_fp_dir/$_fp_xml"; }; then
+      rm -f "$_fp_dir/$_fp_xml.part" 2>/dev/null
+      if mkdir -p /tmp/vfperm && mount --bind "$_fp_dir" /tmp/vfperm && mount -t tmpfs -o mode=0755 tmpfs "$_fp_dir"; then
+        for _f in /tmp/vfperm/*; do
+          [ -e "$_f" ] || continue
+          if [ -L "$_f" ]; then
+            cp -P "$_f" "$_fp_dir/${_f##*/}" 2>/dev/null || true
+          elif [ -d "$_f" ]; then
+            mkdir -p "$_fp_dir/${_f##*/}" && mount --bind "$_f" "$_fp_dir/${_f##*/}" || true
+          elif [ -f "$_f" ]; then
+            touch "$_fp_dir/${_f##*/}" && mount --bind "$_f" "$_fp_dir/${_f##*/}" || true
+          fi
+        done
+        cp "$_fp_src" "$_fp_dir/$_fp_xml" && chmod 0644 "$_fp_dir/$_fp_xml"           || log "hook: SL7 Face permissions XML NOT added (copy failed)"
+      else
+        log "hook: SL7 Face permissions XML NOT added (cannot make /system/etc/permissions writable)"
+      fi
+    else
+      chmod 0644 "$_fp_dir/$_fp_xml"
+    fi
+    [ -f "$_fp_dir/$_fp_xml" ] && log "hook: SL7 Face permissions feature added ($_fp_xml)"
+  fi
+}
+gbos_surface_face_setup
+
 # Input devices Android should never open (gbos.cfg IGNORE_INPUT_DEVICES="name, name", exact names from
 # /proc/bus/input/devices). A wireless mouse's receiver often has a full keyboard interface ("2.4G Receiver" 3554:fc06
 # on the Latitude 7320 owner's mouse): Gboard then stays in its physical-keyboard mode and shows no on-screen keyboard,
@@ -1232,14 +1298,37 @@ fi
   if [ "${CPUPERF:-0}" = 1 ]; then CPURC="# gbos: CPU kept at performance (software rendering or CPU_PERFORMANCE=1), see optimize.sh"
   else CPURC="exec u:r:shell:s0 root root -- /system/bin/sh /postinstall/gbos/optimize.sh cpu balanced"; fi
   # The Surface sleep guard is a daemon and must not be restarted on other laptops. The Latitude camera bridge is opt-in.
+  GBOS_FACERC="# gbos: SL7 IR Face Unlock not active"
   if grep -qi 'Surface' /sys/class/dmi/id/product_name 2>/dev/null; then
     SURFACESTART="start gbos_camera
     start gbos_sleep_guard"
+    if grep -qi 'Surface Laptop.*7th Edition' /sys/class/dmi/id/product_name 2>/dev/null &&
+       [ "${FACE_UNLOCK:-1}" != 0 ] &&
+       [ -s "$G/face/face_daemon.dex" ] && [ -s "$G/face/libonnxruntime.so" ] && [ -x "$G/face/face-run.sh" ]; then
+      SURFACESTART="$SURFACESTART
+    start gbos_face"
+      GBOS_FACERC="on post-fs-data
+    mkdir /data/system/gbos_face_templates 0700 root root
+
+service gbos_face /system/bin/sh /postinstall/gbos/face/face-run.sh
+    user root
+    group root
+    seclabel u:r:shell:s0
+    disabled"
+      log "hook: SL7 IR Face Unlock service queued (gbos_face)"
+    fi
   elif grep -qx 'Latitude 7320 Detachable' /sys/class/dmi/id/product_name 2>/dev/null &&
        [ "${CAMERA_BRIDGE:-0}" = 1 ]; then
     SURFACESTART="start gbos_camera"
   else
     SURFACESTART="# gbos: no DMI-approved camera bridge or Surface sleep guard"
+  fi
+  GBOS_DEVNAME_TAIL=
+  if [ -n "${DEVICE_MODEL:-}" ]; then
+    GBOS_DEVNAME_TAIL="; settings put secure bluetooth_name '$DEVICE_MODEL'"
+  elif grep -qi 'Surface Laptop.*7th Edition' /sys/class/dmi/id/product_name 2>/dev/null; then
+    GBOS_DEVNAME_TAIL="; settings put global device_name 'Surface Laptop 7'; settings put secure bluetooth_name 'Surface Laptop 7'"
+    log "hook: Surface Laptop 7 default UI device_name queued"
   fi
   # IPTSD creates a virtual device with INPUT_PROP_DIRECT. Give Android an explicit built-in touchscreen
   # IDC before InputReader starts; init's copy builtin rejects files sourced from the stick's vfat mount.
@@ -1472,6 +1561,8 @@ $GBOS_SYSUPDATE_RC
 
 $GBOS_APPS_RC
 
+$GBOS_FACERC
+
 # Capture camera probe state as soon as Android finishes booting.
 service gbos_cameradiag /system/bin/sh -c ". /postinstall/gbos/hwdetect.sh; ( date; gbos_report_camera_bus_devices; gbos_report_camera_media_graph; gbos_report_camera_debug ) > /postinstall/gbos/logs/boot-$N/camera.txt 2>&1"
     user root
@@ -1699,7 +1790,7 @@ service gbos_powerbtn /system/bin/sh -c "sleep 5; $GBOS_POWERBTN_CMD"
     disabled
 
 # "Device name" in Settings (Settings.Global.device_name): kept in step with DEVICE_MODEL from gbos.cfg.
-service gbos_devname /system/bin/sh -c "sleep 15; [ -n '$DEVICE_MODEL' ] && settings put global device_name '$DEVICE_MODEL'"
+service gbos_devname /system/bin/sh -c "sleep 15; [ -n '$DEVICE_MODEL' ] && settings put global device_name '$DEVICE_MODEL'$GBOS_DEVNAME_TAIL"
     user root
     group root
     seclabel u:r:shell:s0

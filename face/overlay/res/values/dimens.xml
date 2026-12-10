@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="face_preview_scale" type="dimen" format="float">1.0</item>
+    <item name="face_preview_translate_x" type="dimen" format="float">0.0</item>
+    <item name="face_preview_translate_y" type="dimen" format="float">-60.0</item>
+</resources>
