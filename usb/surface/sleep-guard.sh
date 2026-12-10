@@ -164,9 +164,27 @@ last_applied_profile="$active_profile"
 
 last_lid="open"
 saved_brt=26786
+last_susp=$(cat /sys/power/suspend_stats/success 2>/dev/null)
+[ -z "$last_susp" ] && last_susp=0
 
 while true; do
   [ "$nos2idle" = "1" ] && echo "gbos_nos2idle" > /sys/power/wake_lock 2>/dev/null
+
+  # After waking from s2idle, quickspi resets the touchpad out of IPTS raw mode;
+  # restart iptsd (iptsd-run.sh respawns it) so multitouch gestures resume immediately.
+  cur_susp=$(cat /sys/power/suspend_stats/success 2>/dev/null)
+  [ -z "$cur_susp" ] && cur_susp=0
+  if [ "$cur_susp" != "$last_susp" ]; then
+    last_susp="$cur_susp"
+    killall iptsd 2>/dev/null
+    if [ -w /sys/firmware/acpi/interrupts/gpeAB ]; then
+      echo mask > /sys/firmware/acpi/interrupts/gpeAB 2>/dev/null
+      echo disable > /sys/firmware/acpi/interrupts/gpeAB 2>/dev/null
+    fi
+    for _pci in 0000:00:10.0 0000:00:10.1 0000:00:13.0 0000:00:1e.0; do
+      [ -w "/sys/bus/pci/devices/$_pci/power/control" ] && echo auto > "/sys/bus/pci/devices/$_pci/power/control" 2>/dev/null
+    done
+  fi
 
   # Check if companion app requested a profile change
   for pkg_dir in /data/user/10/com.gbos.surfacepower /data/user/0/com.gbos.surfacepower; do
