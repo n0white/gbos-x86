@@ -1351,10 +1351,11 @@ fi
     if grep -qi 'Surface Laptop.*7th Edition' /sys/class/dmi/id/product_name 2>/dev/null &&
        [ "${FACE_UNLOCK:-1}" != 0 ] &&
        [ -s "$G/face/face_daemon.dex" ] && [ -s "$G/face/libonnxruntime.so" ] && [ -x "$G/face/face-run.sh" ]; then
-      SURFACESTART="$SURFACESTART
-    start gbos_face"
       GBOS_FACERC="on post-fs-data
     mkdir /data/system/gbos_face_templates 0700 root root
+
+on boot
+    start gbos_face
 
 service gbos_face /system/bin/sh /postinstall/gbos/face/face-run.sh
     user root
