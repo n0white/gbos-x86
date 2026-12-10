@@ -121,8 +121,16 @@ done
 if [ -n "$CAM_BIN" ] && [ -e /dev/media0 ] && [ -e /dev/video0 ] && [ -e /dev/video42 ]; then
     if ! pgrep -f surface-webcam >/dev/null 2>&1; then
         echo "Starting surface-webcam daemon ($CAM_BIN)..."
-        nohup "$CAM_BIN" /dev/media0 /dev/video0 /dev/video42 > /data/local/tmp/surface-webcam.log 2>&1 &
-        sleep 1
+        # Keep surface-webcam as the main gbos_camera process so Android init does not SIGKILL
+        # it as an orphan child of a oneshot service when this script exits.
+        (
+            sleep 2
+            echo "Restarting camera HAL provider..."
+            killall -9 android.hardware.camera.provider-usb-service.android-desktop 2>/dev/null
+            killall -9 cameraserver 2>/dev/null
+        ) &
+        echo "=== Camera service initialized successfully ==="
+        exec "$CAM_BIN" /dev/media0 /dev/video0 /dev/video42 > /data/local/tmp/surface-webcam.log 2>&1
     else
         echo "surface-webcam already running (PID $(pgrep -f surface-webcam))"
     fi

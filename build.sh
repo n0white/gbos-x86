@@ -192,8 +192,8 @@ OPEN_ALPHA_CFG="THERMAL_HAL=0"
 # modules, r5's plus the 7320's camera/PMIC drivers (TPS68470, INT3472, IPU6, OV5675/OV8856, DW9714), USB-C (ucsi_acpi), HDCP
 # (mei_hdcp), intel_pmc_core/PMT, rtw89_8852bt(e), soc_button_array, amd-pmc and mwifiex_sdio. r5 (kernel #42) has no clk-tps68470,
 # and on a Latitude 7320 hwdetect.sh then loaded no driver at all (no i915: black screen, SurfaceFlinger "no suitable EGLConfig").
-REL=https://github.com/n0white/gbos-x86/releases/download/sl7-r2
-MODS=gbos86-modules-6.18.21-gbos-whl-sl7-r2.tar.xz;        MODS_SHA=7a7013a5f9bb6f39ad7ca0ec53c2004431505b23d3a39af13cdb9216c71037ab
+REL=https://github.com/n0white/gbos-x86/releases/download/sl7-r3
+MODS=gbos86-modules-6.18.21-gbos-whl-sl7-r3.tar.xz;        MODS_SHA=8b363730c1a4ef4b5b978b809d7674fcd28a667bbd6dfaa66e089c1a6c1adab1
 REL_ST=https://github.com/n0white/gbos-x86/releases/download/sl7-r2
 ST=gbos86-surface-tools-sl7-r2.tar.xz;                      ST_SHA=601c57ae2c463c3f5266705a3022615b36a1698b602fcb0c7f26e7f0e74d2e60
 REL_FW=https://github.com/linuxkid473/gbos-x86/releases/download/v35

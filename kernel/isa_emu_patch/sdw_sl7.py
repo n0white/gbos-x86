@@ -13,7 +13,9 @@ The laptop has an RT721 jack codec (link 3) and RT1320 amp(s) (link 0); the BIOS
  3. soc_sdw_utils.c: skip BIOS-declared peripherals that never attached (the ghost RT1320); keep num_devs, which sof_sdw sized
     codec_conf by, in step (else WARN_ON(codec_conf != card->codec_conf + card->num_configs)).
  4. soc_sdw_utils.c & soc_sdw_rt_dmic.c: expose the RT1320 DMIC capture DAI (rt1320-aif2) and count SDCA SmartMic functions
-    in card->components (cfg-mics) so the Surface Laptop 7 internal microphone array registers as an ALSA capture PCM."""
+    in card->components (cfg-mics) so the Surface Laptop 7 internal microphone array registers as an ALSA capture PCM.
+ 5. soc_sdw_utils.c: adding rt1320-aif2 (MIC) makes sof/intel/hda.c set is_amp=false and drop the -1/-2 suffix from name_prefix,
+    causing asoc_sdw_rt_amp_spk_rtd_init() to return -EINVAL (-22); restore -<N> on RT1320 so both amp and mixer_paths match."""
 import sys
 
 root = (sys.argv[1] if len(sys.argv) > 1 else '/build/src').rstrip('/')
@@ -83,6 +85,38 @@ edit(UTL,
      "\t\t\t\tcontinue;\n"
      "\t\t\t}\n",
      'skip unattached peripherals when building DAI links')
+
+edit(UTL,
+     "\tint num_dais = 0;\n"
+     "\tint i, j;\n"
+     "\tint ret;\n",
+     "\tint num_dais = 0;\n"
+     "\tint rt1320_idx = 0;\n"
+     "\tint i, j;\n"
+     "\tint ret;\n",
+     'track RT1320 peripheral index across SoundWire links')
+
+edit(UTL,
+     "\t\t\tif (!codec_info)\n"
+     "\t\t\t\treturn -EINVAL;\n",
+     "\t\t\tif (!codec_info)\n"
+     "\t\t\t\treturn -EINVAL;\n\n"
+     "\t\t\tif (codec_info->part_id == 0x1320)\n"
+     "\t\t\t\trt1320_idx++;\n",
+     'increment RT1320 amp index before skipping unattached peers')
+
+edit(UTL,
+     "\t\t\tsoc_end->name_prefix = adr_dev->name_prefix;\n",
+     "\t\t\t/* Adding rt1320-aif2 makes hda.c clear is_amp and omit -1/-2; restore it so rt_amp and mixer_paths match. */\n"
+     "\t\t\tif (codec_info->part_id == 0x1320 && !strchr(adr_dev->name_prefix, '-')) {\n"
+     "\t\t\t\tsoc_end->name_prefix = devm_kasprintf(dev, GFP_KERNEL, \"%s-%d\",\n"
+     "\t\t\t\t\t\t\t      adr_dev->name_prefix, rt1320_idx);\n"
+     "\t\t\t\tif (!soc_end->name_prefix)\n"
+     "\t\t\t\t\treturn -ENOMEM;\n"
+     "\t\t\t} else {\n"
+     "\t\t\t\tsoc_end->name_prefix = adr_dev->name_prefix;\n"
+     "\t\t\t}\n",
+     'restore -<N> suffix on RT1320 name_prefix')
 
 edit(UTL,
      "\t\t.part_id = 0x1320,\n"
