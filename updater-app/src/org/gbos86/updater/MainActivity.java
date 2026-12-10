@@ -78,24 +78,14 @@ public class MainActivity extends Activity {
         page.setLayoutParams(new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // ---------------------------------------------------------------- Centered Stock Column (max 640dp)
-        FrameLayout centerWrap = new FrameLayout(this);
-        centerWrap.setLayoutParams(new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-
-        int maxW = M3.contentWidthDp(this, 640);
-        LinearLayout column = new LinearLayout(this);
-        column.setOrientation(LinearLayout.VERTICAL);
-        FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(
-                M3.dp(this, maxW), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER_HORIZONTAL);
-        centerWrap.addView(column, clp);
-        page.addView(centerWrap);
+        // ---------------------------------------------------------------- Full-Window Adaptive Column
+        LinearLayout column = page;
 
         // ---------------------------------------------------------------- Top App Bar (<- Back ... Overflow)
         LinearLayout topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
-        topBar.setPadding(M3.dp(this, 8), M3.dp(this, 10), M3.dp(this, 8), M3.dp(this, 6));
+        topBar.setPadding(M3.dp(this, 12), M3.dp(this, 10), M3.dp(this, 12), M3.dp(this, 6));
 
         View backBtn = M3.iconNavButton(this, true, "Navigate up", v -> finish());
         topBar.addView(backBtn);

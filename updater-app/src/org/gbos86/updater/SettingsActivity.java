@@ -69,7 +69,7 @@ public class SettingsActivity extends Activity {
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         scroll.setBackgroundColor(M3Theme.surface(this));
-        View scaffold = M3.responsiveScaffold(this, root, 720);
+        View scaffold = M3.responsiveScaffold(this, root, 0);
         scroll.addView(scaffold);
         setContentView(scroll);
 

@@ -17,8 +17,8 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/.." && pwd)
 API=${API:-35}
 MIN_SDK=30
-VERSION_CODE=${VERSION_CODE:-4}
-VERSION_NAME=${VERSION_NAME:-2.2}
+VERSION_CODE=${VERSION_CODE:-5}
+VERSION_NAME=${VERSION_NAME:-2.3}
 # The update source the app checks by default (Settings > General can change it): the project's main repository (REPO in
 # tools/release.conf, where tools/release.sh publishes from main), whatever this clone's remotes are. REPO=OWNER/NAME for a
 # lab or fork build. Only without a release.conf REPO: this checkout's GitHub origin.
