@@ -116,7 +116,34 @@ sync_app_desired_files() {
   done
 }
 
-echo "gbos_nos2idle" > /sys/power/wake_lock 2>/dev/null
+nos2idle=0
+if grep -q '^SURFACE_NOS2IDLE=1$' /postinstall/gbos/gbos.cfg 2>/dev/null; then
+  nos2idle=1
+fi
+if [ "$nos2idle" = "1" ]; then
+  guard_mode="active"
+  echo "gbos_nos2idle" > /sys/power/wake_lock 2>/dev/null
+else
+  guard_mode="s0ix"
+  echo "gbos_nos2idle" > /sys/power/wake_unlock 2>/dev/null
+fi
+
+# Mask & disable broken ACPI GPE 0xAB (_GPE._LAB.SLAB) on Surface Laptop 7
+if [ -w /sys/firmware/acpi/interrupts/gpeAB ]; then
+  echo mask > /sys/firmware/acpi/interrupts/gpeAB 2>/dev/null
+  echo disable > /sys/firmware/acpi/interrupts/gpeAB 2>/dev/null
+fi
+
+# Allow THC/OSE/LPSS PCI controllers to enter D3 during s2idle for S0ix residency
+for _pci in 0000:00:10.0 0000:00:10.1 0000:00:13.0 0000:00:1e.0; do
+  [ -w "/sys/bus/pci/devices/$_pci/power/control" ] && echo auto > "/sys/bus/pci/devices/$_pci/power/control" 2>/dev/null
+done
+
+# Ensure lid & power button can wake from s2idle
+for _wk in /sys/bus/acpi/devices/PNP0C0D:00/power/wakeup /sys/devices/LNXSYSTM:00/LNXSYBUS:00/MSHW0040:00/*/power/wakeup; do
+  [ -w "$_wk" ] && echo enabled > "$_wk" 2>/dev/null
+done
+
 settings put global lid_behavior 1 2>/dev/null
 
 # Check if User 10 already requested a profile before daemon restart
@@ -139,7 +166,7 @@ last_lid="open"
 saved_brt=26786
 
 while true; do
-  echo "gbos_nos2idle" > /sys/power/wake_lock 2>/dev/null
+  [ "$nos2idle" = "1" ] && echo "gbos_nos2idle" > /sys/power/wake_lock 2>/dev/null
 
   # Check if companion app requested a profile change
   for pkg_dir in /data/user/10/com.gbos.surfacepower /data/user/0/com.gbos.surfacepower; do
@@ -186,6 +213,8 @@ while true; do
       last_applied_profile="power"
       last_lid="closed"
     fi
+    sleep 5
+    continue
   else
     if [ "$last_lid" = "closed" ]; then
       apply_cpu_profile "$active_profile"
@@ -250,7 +279,7 @@ cpu0_freq_mhz=$avg_freq_mhz
 max_core_freq_mhz=$max_freq_mhz
 scaling_max_freq_mhz=$cap_freq_mhz
 lid_state=$lid_state
-sleep_guard=active
+sleep_guard=$guard_mode
 battery_capacity=${bat_cap:-100}
 battery_status=${bat_stat:-Unknown}
 EOF_STAT
@@ -260,5 +289,5 @@ EOF_STAT
     mv -f "$stat_tmp" "$stat_file" 2>/dev/null
   done
 
-  sleep 1
+  sleep 2
 done

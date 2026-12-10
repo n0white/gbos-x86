@@ -292,6 +292,10 @@ gbos_long_modaliases() {
 gbos_coldplug_pass() {
   gbos_load_tps68470_children || return 1
   _cp_ma=$(find /sys/devices -name modalias 2>/dev/null | xargs cat 2>/dev/null | sort -u)
+  if grep -qi 'Surface Laptop 7' /sys/class/dmi/id/product_name 2>/dev/null; then
+    # Unused THC0 (8086:a848): intel_quicki2c fails -95 and leaves it in D0, blocking S0ix.
+    _cp_ma=$(printf '%s\n' "$_cp_ma" | grep -vi '^pci:v00008086d0000A848')
+  fi
   { echo "$_cp_ma" | grep -v '^dmi:'; gbos_dmi_modules; } \
     | sort -u | xargs modprobe -a -q 2>/dev/null
   GBOS_LONG_MODS=$(echo "$_cp_ma" | gbos_long_modaliases)

@@ -123,6 +123,8 @@ public final class FaceDaemon {
     private static volatile AtomicBoolean sActiveCancel = null;
     private static volatile IBinder sActiveRecv = null;
     private static volatile boolean sActiveIsBioRecv = false;
+    private static volatile int sActiveBioCookie = 0;
+    private static volatile IBinder sBioServiceBinder = null;
 
     private static Parcelable sSensorProps;
     private static Constructor<?> sFaceCtor;
@@ -133,7 +135,8 @@ public final class FaceDaemon {
     private static final class PendingBioAuth {
         final int userId;
         final IBinder recv;
-        PendingBioAuth(int u, IBinder r) { userId = u; recv = r; }
+        final int cookie;
+        PendingBioAuth(int u, IBinder r, int c) { userId = u; recv = r; cookie = c; }
     }
 
     private static final class PendingFaceAuth {
@@ -169,6 +172,7 @@ public final class FaceDaemon {
             Method getService = sm.getMethod("getService", String.class);
             IBinder bioBinder = (IBinder) getService.invoke(null, "biometric");
             if (bioBinder != null) {
+                sBioServiceBinder = bioBinder;
                 Class<?> bioStub = Class.forName("android.hardware.biometrics.IBiometricService$Stub");
                 Object bioSvc = bioStub.getMethod("asInterface", IBinder.class).invoke(null, bioBinder);
                 Class<?> authIf = Class.forName("android.hardware.biometrics.IBiometricAuthenticator");
@@ -254,9 +258,10 @@ public final class FaceDaemon {
         if (c != null) c.set(true);
         IBinder r = sActiveRecv;
         boolean isBio = sActiveIsBioRecv;
+        int cookie = sActiveBioCookie;
         sActiveRecv = null;
         if (r != null && errorCode > 0) {
-            if (isBio) sendBioError(r, errorCode, 0);
+            if (isBio) sendBioError(r, cookie, errorCode, 0);
             else sendFaceError(r, errorCode, 0);
         }
     }
@@ -364,10 +369,11 @@ public final class FaceDaemon {
                     data.readLong();
                     IBinder recv = data.readStrongBinder();
                     int userId = readUserIdFromOptions(data);
-                    data.readLong();
+                    long requestId = data.readLong();
                     int cookie = data.readInt();
                     if (recv != null) sPendingFace.put(cookie, new PendingFaceAuth(userId, recv));
                     if (reply != null) reply.writeNoException();
+                    new Thread(() -> notifyReadyForAuthentication(requestId, cookie), "FaceReady-" + cookie).start();
                     return true;
                 }
                 case TX_START_PREPARED_CLIENT: {
@@ -656,10 +662,11 @@ public final class FaceDaemon {
                     int userId = data.readInt();
                     IBinder recv = data.readStrongBinder();
                     data.readString(); // opPkg
-                    data.readLong(); // requestId
+                    long requestId = data.readLong(); // requestId
                     int cookie = data.readInt();
-                    if (recv != null) sPendingBio.put(cookie, new PendingBioAuth(userId, recv));
+                    if (recv != null) sPendingBio.put(cookie, new PendingBioAuth(userId, recv, cookie));
                     if (reply != null) reply.writeNoException();
+                    new Thread(() -> notifyReadyForAuthentication(requestId, cookie), "BioReady-" + cookie).start();
                     return true;
                 }
                 case BIO_START_PREPARED_CLIENT: {
@@ -667,7 +674,7 @@ public final class FaceDaemon {
                     int cookie = data.readInt();
                     if (reply != null) reply.writeNoException();
                     PendingBioAuth p = sPendingBio.remove(cookie);
-                    if (p != null) startBioAuthWorker(p.userId, p.recv);
+                    if (p != null) startBioAuthWorker(p.userId, p.recv, p.cookie);
                     return true;
                 }
                 case BIO_CANCEL_AUTH_FROM_SVC: {
@@ -760,12 +767,13 @@ public final class FaceDaemon {
         t.start();
     }
 
-    private static void startBioAuthWorker(final int userId, final IBinder recv) {
+    private static void startBioAuthWorker(final int userId, final IBinder recv, final int cookie) {
         cancelCurrentWorker(0);
         final AtomicBoolean cancel = new AtomicBoolean(false);
         sActiveCancel = cancel;
         sActiveRecv = recv;
         sActiveIsBioRecv = true;
+        sActiveBioCookie = cookie;
         Thread t = new Thread(() -> handleAuthentication(userId, recv, true, cancel), "BioFaceAuthWorker");
         t.start();
     }
@@ -891,7 +899,7 @@ public final class FaceDaemon {
             if (!FaceCam.openCamera(VIDEO_DEV)) {
                 System.out.println("[FaceAuth] Failed to open " + VIDEO_DEV + "!");
                 if (!cancel.get()) {
-                    if (isBioRecv) sendBioError(recv, 1, 0);
+                    if (isBioRecv) sendBioError(recv, sActiveBioCookie, 1, 0);
                     else sendFaceAuthFailed(recv);
                 }
                 return;
@@ -1145,13 +1153,44 @@ public final class FaceDaemon {
         }
     }
 
-    private static void sendBioError(IBinder recv, int error, int vendorCode) {
+    private static void notifyReadyForAuthentication(long requestId, int cookie) {
+        try {
+            IBinder b = sBioServiceBinder;
+            if (b == null) {
+                Class<?> sm = Class.forName("android.os.ServiceManager");
+                b = (IBinder) sm.getMethod("getService", String.class).invoke(null, "biometric");
+                sBioServiceBinder = b;
+            }
+            if (b == null) {
+                System.out.println("[FaceDaemon] onReadyForAuthentication skipped: biometric binder null");
+                return;
+            }
+            Parcel data = Parcel.obtain();
+            Parcel reply = Parcel.obtain();
+            try {
+                data.writeInterfaceToken("android.hardware.biometrics.IBiometricService");
+                data.writeLong(requestId);
+                data.writeInt(cookie);
+                b.transact(13, data, reply, 0);
+                reply.readException();
+                System.out.println("[FaceDaemon] onReadyForAuthentication(req=" + requestId + ", cookie=" + cookie + ") OK");
+            } finally {
+                reply.recycle();
+                data.recycle();
+            }
+        } catch (Throwable t) {
+            System.out.println("[FaceDaemon] onReadyForAuthentication failed: " + t);
+            t.printStackTrace();
+        }
+    }
+
+    private static void sendBioError(IBinder recv, int cookie, int error, int vendorCode) {
         if (recv == null) return;
         Parcel p = Parcel.obtain();
         try {
             p.writeInterfaceToken(IBIO_RECV_DESC);
             p.writeInt(SENSOR_ID);
-            p.writeInt(0);
+            p.writeInt(cookie);
             p.writeInt(error);
             p.writeInt(vendorCode);
             recv.transact(BRECV_ON_ERROR, p, null, IBinder.FLAG_ONEWAY);
