@@ -169,6 +169,17 @@ fi
 
 settings put global lid_behavior 1 2>/dev/null
 
+# Ensure Location & Smartspace lockscreen weather permissions are enabled
+for _u in 10 0; do
+  settings --user "$_u" put secure location_mode 3 2>/dev/null
+  settings --user "$_u" put secure smartspace_pref_weather_key 1 2>/dev/null
+  for _pkg in com.google.android.googlequicksearchbox com.google.android.apps.weather com.google.android.as; do
+    pm grant --user "$_u" "$_pkg" android.permission.ACCESS_FINE_LOCATION 2>/dev/null
+    pm grant --user "$_u" "$_pkg" android.permission.ACCESS_COARSE_LOCATION 2>/dev/null
+    pm grant --user "$_u" "$_pkg" android.permission.ACCESS_BACKGROUND_LOCATION 2>/dev/null
+  done
+done
+
 # Check if User 10 already requested a profile before daemon restart
 if [ -f /data/user/10/com.gbos.surfacepower/files/desired_profile.txt ]; then
   u10_prof=$(cat /data/user/10/com.gbos.surfacepower/files/desired_profile.txt 2>/dev/null | tr -d ' \r\n')
