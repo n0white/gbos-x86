@@ -134,10 +134,13 @@ if [ -w /sys/firmware/acpi/interrupts/gpeAB ]; then
   echo disable > /sys/firmware/acpi/interrupts/gpeAB 2>/dev/null
 fi
 
-# Allow THC/OSE/LPSS PCI controllers to enter D3 during s2idle for S0ix residency
-for _pci in 0000:00:10.0 0000:00:10.1 0000:00:13.0 0000:00:1e.0; do
+# Allow unused THC/LPSS PCI controllers to enter D3 during s2idle for S0ix residency,
+# but keep 0000:00:10.1 (intel_quickspi touchpad) on while awake to prevent 5s D3 cursor stutters.
+for _pci in 0000:00:10.0 0000:00:13.0 0000:00:1e.0; do
   [ -w "/sys/bus/pci/devices/$_pci/power/control" ] && echo auto > "/sys/bus/pci/devices/$_pci/power/control" 2>/dev/null
 done
+[ -w /sys/bus/pci/devices/0000:00:10.1/power/control ] && echo on > /sys/bus/pci/devices/0000:00:10.1/power/control 2>/dev/null
+renice -n -10 $(pidof iptsd 2>/dev/null) 2>/dev/null || true
 
 # Enable async PM resume on Surface Serial Hub so it runs in parallel with GPU/audio
 [ -w /sys/bus/serial/devices/serial0-0/power/async ] && echo enabled > /sys/bus/serial/devices/serial0-0/power/async 2>/dev/null
@@ -184,10 +187,18 @@ last_applied_profile="$active_profile"
 
 last_lid="open"
 saved_brt=26786
+last_iptsd_pid=""
 last_susp="$(cat /sys/power/suspend_stats/success 2>/dev/null):$(cat /sys/power/suspend_stats/fail 2>/dev/null)"
 
 while true; do
   [ "$nos2idle" = "1" ] && echo "gbos_nos2idle" > /sys/power/wake_lock 2>/dev/null
+
+  # Keep iptsd at higher scheduling priority across respawns
+  cur_iptsd_pid=$(pidof iptsd 2>/dev/null)
+  if [ -n "$cur_iptsd_pid" ] && [ "$cur_iptsd_pid" != "$last_iptsd_pid" ]; then
+    renice -n -10 $cur_iptsd_pid 2>/dev/null
+    last_iptsd_pid="$cur_iptsd_pid"
+  fi
 
   # After waking from s2idle (including aborted suspends where quickspi already
   # ran suspend/resume), quickspi resets the touchpad out of IPTS raw mode;
@@ -196,13 +207,15 @@ while true; do
   if [ "$cur_susp" != "$last_susp" ]; then
     last_susp="$cur_susp"
     killall iptsd 2>/dev/null
+    last_iptsd_pid=""
     if [ -w /sys/firmware/acpi/interrupts/gpeAB ]; then
       echo mask > /sys/firmware/acpi/interrupts/gpeAB 2>/dev/null
       echo disable > /sys/firmware/acpi/interrupts/gpeAB 2>/dev/null
     fi
-    for _pci in 0000:00:10.0 0000:00:10.1 0000:00:13.0 0000:00:1e.0; do
+    for _pci in 0000:00:10.0 0000:00:13.0 0000:00:1e.0; do
       [ -w "/sys/bus/pci/devices/$_pci/power/control" ] && echo auto > "/sys/bus/pci/devices/$_pci/power/control" 2>/dev/null
     done
+    [ -w /sys/bus/pci/devices/0000:00:10.1/power/control ] && echo on > /sys/bus/pci/devices/0000:00:10.1/power/control 2>/dev/null
   fi
 
   # Check if companion app requested a profile change
@@ -248,12 +261,14 @@ while true; do
     if [ "$last_lid" != "closed" ]; then
       apply_cpu_profile "power"
       last_applied_profile="power"
+      [ -w /sys/bus/pci/devices/0000:00:10.1/power/control ] && echo auto > /sys/bus/pci/devices/0000:00:10.1/power/control 2>/dev/null
       last_lid="closed"
     fi
     sleep 5
     continue
   else
     if [ "$last_lid" = "closed" ]; then
+      [ -w /sys/bus/pci/devices/0000:00:10.1/power/control ] && echo on > /sys/bus/pci/devices/0000:00:10.1/power/control 2>/dev/null
       apply_cpu_profile "$active_profile"
       last_applied_profile="$active_profile"
       for inh in /sys/class/input/input*/inhibited; do

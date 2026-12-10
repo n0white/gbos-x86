@@ -214,6 +214,15 @@ gbos_sdw_link_opts() {
   log "hwdetect: soundwire_intel sdw_link_skip_mask=4 (Latitude 7320 Detachable: link 2 has no codec)" >&2
 }
 
+gbos_surface_xe_opts() {
+  grep -qiE 'Surface Laptop.*7' "${GBOS_DMI_PRODUCT:-/sys/class/dmi/id/product_name}" 2>/dev/null || return 0
+  case " ${MODOPTS:-} ${XE_PARAMS:-} " in
+    *"xe.enable_psr="*|*"enable_psr="*) return 0 ;;
+  esac
+  echo "options xe enable_psr=0"
+  log "hwdetect: xe enable_psr=0 (Surface Laptop 7: prevent eDP PSR2 cursor freezes)" >&2
+}
+
 # MODOPTS="module.param=value ..." (gbos.cfg): configure module parameters generically via /etc/modprobe.d/
 # and /etc/modprobe.conf so that when modalias coldplug loads a driver for a detected device, the parameters
 # are applied naturally without hardcoding drivers or loading modules for hardware not present.
@@ -224,6 +233,7 @@ gbos_modopts() {
   gbos_tablet_switch_opts >> /etc/modprobe.d/gbos.conf
   gbos_button_array_opts >> /etc/modprobe.d/gbos.conf
   gbos_sdw_link_opts >> /etc/modprobe.d/gbos.conf
+  gbos_surface_xe_opts >> /etc/modprobe.d/gbos.conf
 
   # Backward compatibility: map legacy XE_PARAMS to options xe ...
   if [ -n "$XE_PARAMS" ]; then
