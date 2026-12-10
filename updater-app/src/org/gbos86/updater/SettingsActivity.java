@@ -30,6 +30,7 @@ public class SettingsActivity extends Activity {
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);

@@ -370,4 +370,128 @@ public final class M3 {
             b.setBackground(roundRect(Color.TRANSPARENT, r));
         }
     }
+
+    // -------------------------------------------------------------------------------- Stock Pixel System Update Icons
+    public static final int ICON_CHECKED = 0;
+    public static final int ICON_UPDATE = 1;
+    public static final int ICON_SYNC = 2;
+    public static final int ICON_ERROR = 3;
+
+    public static final class StatusIconView extends View {
+        private int mode = ICON_SYNC;
+        private final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.RectF oval = new android.graphics.RectF();
+
+        public StatusIconView(Context c) {
+            super(c);
+            paint.setStyle(android.graphics.Paint.Style.STROKE);
+            paint.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+            paint.setStrokeJoin(android.graphics.Paint.Join.ROUND);
+        }
+
+        public void setMode(int m) {
+            if (mode != m) {
+                mode = m;
+                invalidate();
+            }
+        }
+
+        @Override
+        protected void onDraw(android.graphics.Canvas canvas) {
+            float w = getWidth(), h = getHeight();
+            float pad = dp(getContext(), 4);
+            float sw = dp(getContext(), 26) / 10f;
+            paint.setStrokeWidth(sw);
+            paint.setColor(mode == ICON_ERROR ? M3Theme.error(getContext()) : M3Theme.primary(getContext()));
+            oval.set(pad, pad, w - pad, h - pad);
+
+            if (mode == ICON_CHECKED) {
+                // Circle + crisp checkmark
+                canvas.drawOval(oval, paint);
+                android.graphics.Path p = new android.graphics.Path();
+                p.moveTo(w * 0.30f, h * 0.52f);
+                p.lineTo(w * 0.44f, h * 0.66f);
+                p.lineTo(w * 0.72f, h * 0.36f);
+                canvas.drawPath(p, paint);
+            } else if (mode == ICON_ERROR) {
+                canvas.drawOval(oval, paint);
+                canvas.drawLine(w * 0.50f, h * 0.30f, w * 0.50f, h * 0.56f, paint);
+                canvas.drawPoint(w * 0.50f, h * 0.68f, paint);
+            } else if (mode == ICON_UPDATE) {
+                // Circle with downward system-update arrow
+                canvas.drawOval(oval, paint);
+                canvas.drawLine(w * 0.50f, h * 0.31f, w * 0.50f, h * 0.65f, paint);
+                android.graphics.Path arr = new android.graphics.Path();
+                arr.moveTo(w * 0.35f, h * 0.52f);
+                arr.lineTo(w * 0.50f, h * 0.67f);
+                arr.lineTo(w * 0.65f, h * 0.52f);
+                canvas.drawPath(arr, paint);
+            } else {
+                // Material circular dual-arc sync / system update arrows
+                canvas.drawArc(oval, -55, 130, false, paint);
+                canvas.drawArc(oval, 125, 130, false, paint);
+                float cx = w * 0.5f, cy = h * 0.5f, r = (w - 2 * pad) * 0.5f;
+                // Top-right arrowhead
+                float ax = (float) (cx + r * Math.cos(Math.toRadians(75)));
+                float ay = (float) (cy + r * Math.sin(Math.toRadians(75)));
+                android.graphics.Path p1 = new android.graphics.Path();
+                p1.moveTo(ax - dp(getContext(), 1), ay - dp(getContext(), 6));
+                p1.lineTo(ax, ay);
+                p1.lineTo(ax + dp(getContext(), 6), ay - dp(getContext(), 2));
+                canvas.drawPath(p1, paint);
+                // Bottom-left arrowhead
+                float bx = (float) (cx + r * Math.cos(Math.toRadians(255)));
+                float by = (float) (cy + r * Math.sin(Math.toRadians(255)));
+                android.graphics.Path p2 = new android.graphics.Path();
+                p2.moveTo(bx + dp(getContext(), 1), by + dp(getContext(), 6));
+                p2.lineTo(bx, by);
+                p2.lineTo(bx - dp(getContext(), 6), by + dp(getContext(), 2));
+                canvas.drawPath(p2, paint);
+            }
+        }
+    }
+
+    public static StatusIconView systemUpdateIcon(Context c, int sizeDp) {
+        StatusIconView v = new StatusIconView(c);
+        int px = dp(c, sizeDp);
+        v.setLayoutParams(new LinearLayout.LayoutParams(px, px));
+        return v;
+    }
+
+    public static View iconNavButton(Context c, boolean backNotMenu, String desc, View.OnClickListener l) {
+        View v = new View(c) {
+            private final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            @Override
+            protected void onDraw(android.graphics.Canvas canvas) {
+                float w = getWidth(), h = getHeight();
+                p.setColor(M3Theme.onSurface(c));
+                if (backNotMenu) {
+                    p.setStyle(android.graphics.Paint.Style.STROKE);
+                    p.setStrokeWidth(dp(c, 2));
+                    p.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+                    p.setStrokeJoin(android.graphics.Paint.Join.ROUND);
+                    canvas.drawLine(w * 0.32f, h * 0.50f, w * 0.68f, h * 0.50f, p);
+                    android.graphics.Path arr = new android.graphics.Path();
+                    arr.moveTo(w * 0.46f, h * 0.35f);
+                    arr.lineTo(w * 0.31f, h * 0.50f);
+                    arr.lineTo(w * 0.46f, h * 0.65f);
+                    canvas.drawPath(arr, p);
+                } else {
+                    p.setStyle(android.graphics.Paint.Style.FILL);
+                    float r = dp(c, 2);
+                    canvas.drawCircle(w * 0.5f, h * 0.33f, r, p);
+                    canvas.drawCircle(w * 0.5f, h * 0.50f, r, p);
+                    canvas.drawCircle(w * 0.5f, h * 0.67f, r, p);
+                }
+            }
+        };
+        int sz = dp(c, 44);
+        v.setLayoutParams(new LinearLayout.LayoutParams(sz, sz));
+        v.setBackground(ripple(roundRect(Color.TRANSPARENT, dp(c, 22)), Color.argb(30, 128, 128, 128), dp(c, 22)));
+        v.setContentDescription(desc);
+        v.setClickable(true);
+        v.setFocusable(true);
+        v.setOnClickListener(l);
+        return v;
+    }
 }

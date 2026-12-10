@@ -2,16 +2,15 @@ package org.gbos86.updater;
 
 import android.content.ComponentName;
 import android.content.Context;
+import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.content.res.Resources;
 
 /**
- * The app's launcher icon (the .LauncherEntry alias) and Google's Settings entry "gbOS86 updates"
- * (Settings > System > Software update, turned on by the overlay usb/display/gbos-updater-settings.apk).
- * The icon may be hidden only while Settings shows the entry, so the app always stays reachable; BootReceiver shows it again
- * when the entry is gone (overlay removed, SETTINGS_UPDATER=0). Android 10+ puts an "App info" placeholder in the app list for a
- * hidden app that requests permissions unless the global setting show_hidden_icon_apps_enabled is 0: the root service sets it
- * (sysupdate.sh request, action launcher).
+ * Controls the app drawer alias (.LauncherEntry) and checks whether Android Settings can open MainActivity
+ * either via stock android.settings.SYSTEM_UPDATE_SETTINGS (when staged in /system_ext/app) or via the legacy
+ * additional_system_update_settings overlay. Refuses to hide if Settings has no path to MainActivity.
  */
 final class Launcher {
     private Launcher() {}
@@ -21,11 +20,26 @@ final class Launcher {
     static ComponentName alias(Context c) { return new ComponentName(c, "org.gbos86.updater.LauncherEntry"); }
 
     static boolean hidden(Context c) {
-        return c.getPackageManager().getComponentEnabledSetting(alias(c)) == PackageManager.COMPONENT_ENABLED_STATE_DISABLED;
+        int s = c.getPackageManager().getComponentEnabledSetting(alias(c));
+        if (s == PackageManager.COMPONENT_ENABLED_STATE_DISABLED) return true;
+        if (s == PackageManager.COMPONENT_ENABLED_STATE_ENABLED) return false;
+        // Manifest sets android:enabled="false" by default on .LauncherEntry.
+        try {
+            return !c.getPackageManager().getActivityInfo(alias(c), PackageManager.MATCH_DISABLED_COMPONENTS).enabled;
+        } catch (Exception e) {
+            return true;
+        }
     }
 
-    /** Does Google's Settings show "gbOS86 updates" (the overlay is active and points at this app)? */
+    /** True when Android Settings can launch this updater cleanly (stock SYSTEM_UPDATE_SETTINGS or legacy overlay). */
     static boolean settingsEntry(Context c) {
+        try {
+            Intent intent = new Intent("android.settings.SYSTEM_UPDATE_SETTINGS");
+            ResolveInfo ri = c.getPackageManager().resolveActivity(intent, PackageManager.MATCH_SYSTEM_ONLY);
+            if (ri != null && ri.activityInfo != null && c.getPackageName().equals(ri.activityInfo.packageName)) {
+                return true;
+            }
+        } catch (Exception ignored) {}
         try {
             Resources r = c.getPackageManager().getResourcesForApplication(SETTINGS);
             int on = r.getIdentifier("config_additional_system_update_setting_enable", "bool", SETTINGS);
@@ -40,9 +54,9 @@ final class Launcher {
 
     /** Hides or shows the icon. Refuses to hide while Settings has no entry. Returns a message for the user. */
     static String setHidden(Context c, boolean hide) {
-        if (hide && !settingsEntry(c)) return "Not hidden: Settings has no \"gbOS86 updates\" entry on this system, so the app would be unreachable.";
+        if (hide && !settingsEntry(c)) return "Not hidden: Settings has no path to System update yet, so the app would be unreachable.";
         c.getPackageManager().setComponentEnabledSetting(alias(c),
-                hide ? PackageManager.COMPONENT_ENABLED_STATE_DISABLED : PackageManager.COMPONENT_ENABLED_STATE_DEFAULT,
+                hide ? PackageManager.COMPONENT_ENABLED_STATE_DISABLED : PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
                 PackageManager.DONT_KILL_APP);
         String extra = "";
         try {
@@ -51,13 +65,16 @@ final class Launcher {
         } catch (Exception e) {
             extra = " (the app list may show an \"App info\" placeholder: " + e.getMessage() + ")";
         }
-        return (hide ? "Hidden from the app list. Open it from Settings > System > Software update > gbOS86 updates."
+        return (hide ? "Hidden from the app list. Open it from Settings > System > Software update > System update."
                 : "Shown in the app list again.") + extra;
     }
 
-    /** At boot: an icon hidden while Settings no longer has the entry comes back. */
+    /** At boot: keep .LauncherEntry hidden when Settings reaches MainActivity; unhide only as a fallback if Settings cannot reach it. */
     static void ensureReachable(Context c) {
-        if (hidden(c) && !settingsEntry(c))
-            c.getPackageManager().setComponentEnabledSetting(alias(c), PackageManager.COMPONENT_ENABLED_STATE_DEFAULT, PackageManager.DONT_KILL_APP);
+        if (hidden(c) && !settingsEntry(c)) {
+            c.getPackageManager().setComponentEnabledSetting(alias(c), PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP);
+        } else if (!hidden(c) && settingsEntry(c)) {
+            c.getPackageManager().setComponentEnabledSetting(alias(c), PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP);
+        }
     }
 }

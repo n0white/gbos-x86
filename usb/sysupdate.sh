@@ -988,7 +988,7 @@ cmd_request() {
       # the app hid (1) or showed (0) its launcher icon: Android 10+ otherwise lists a hidden app that requests permissions as an
       # "App info" placeholder (LauncherAppsService, global show_hidden_icon_apps_enabled, default 1). Only this one setting.
       case "$_hd" in 1) _sv=0;; 0) _sv=1;; *) echo "bad hide value" | respond failed; exit 1;; esac
-      if settings put global show_hidden_icon_apps_enabled "$_sv" 2>"$W/se"; then echo "show_hidden_icon_apps_enabled=$_sv" | respond done
+      if su_hide_launcher_placeholder "$_sv" 2>"$W/se"; then echo "show_hidden_icon_apps_enabled=$_sv" | respond done
       else respond failed < "$W/se"; fi;;
     cleanup) ( set -- cleanup "$G"; if [ -n "${SU_BB:-}" ]; then "$SU_BB" sh "$0" "$@"; else sh "$0" "$@"; fi ) 2>&1 | respond done;;
     cfg-read) ( if [ -n "${SU_BB:-}" ]; then "$SU_BB" sh "$0" cfg-read; else sh "$0" cfg-read; fi ) 2>&1 | respond done;;
@@ -1068,16 +1068,27 @@ cmd_cleanup() {
 
 # init, at boot_completed (hook.sh adds the service when gbos/gbos86-updater.apk exists): install or update the gbOS86 Updater app
 # with pm, like the KernelSU manager. Skipped when the same APK (by sha256) was installed before. Log: logs/boot-N/updater-app.txt.
+su_hide_launcher_placeholder() {
+  settings put global show_hidden_icon_apps_enabled "$1"
+}
+
 cmd_install_app() {
   su_gbos "${1:-}"; _n=${2:-0}
   _apk=$G/gbos86-updater.apk; _log=$G/logs/boot-$_n/updater-app.txt; _stamp=/data/local/tmp/.gbos86-updater.sha256
   [ -f "$_apk" ] || exit 0
   { echo "mounts: $SU_PI: $(su_mntline "$SU_PI")"; echo "mounts: $SU_RW_DIR/stick: $(su_mntline "$SU_RW_DIR/stick")"; } >> "$_log" 2>/dev/null
   _h=$(su_sha "$_apk")
-  if pm path "$SU_PKG" >/dev/null 2>&1 && [ "$(cat "$_stamp" 2>/dev/null)" = "$_h" ]; then echo "updater app $_h already installed" >> "$_log"
+  _pm_path=$(pm path "$SU_PKG" 2>/dev/null || true)
+  _sysapk=/system_ext/app/GbosUpdater/GbosUpdater.apk
+  if [ -n "$_pm_path" ] && [ "$(cat "$_stamp" 2>/dev/null)" = "$_h" ]; then
+    echo "updater app $_h already installed ($_pm_path)" >> "$_log"
+  elif [ "$_pm_path" = "package:$_sysapk" ] && cmp -s "$_apk" "$_sysapk" 2>/dev/null; then
+    echo "updater app $_h running directly from $_sysapk" >> "$_log"
+    [ -f "$_stamp" ] || pm grant "$SU_PKG" android.permission.POST_NOTIFICATIONS >> "$_log" 2>&1 || true
+    echo "$_h" > "$_stamp"
   else
     cp "$_apk" /data/local/tmp/gbos86-updater.apk || exit 1
-    _new=1; pm path "$SU_PKG" >/dev/null 2>&1 && _new=0
+    _new=1; [ -n "$_pm_path" ] && _new=0
     _o=$(pm install -r /data/local/tmp/gbos86-updater.apk 2>&1)
     echo "pm install gbos86-updater.apk ($_h): $_o" >> "$_log"
     rm -f /data/local/tmp/gbos86-updater.apk
@@ -1087,18 +1098,23 @@ cmd_install_app() {
       [ $_new = 1 ] && pm grant "$SU_PKG" android.permission.POST_NOTIFICATIONS >> "$_log" 2>&1;;
     esac
   fi
+  # Route stock Settings > System > Software update > "System update" (android.settings.SYSTEM_UPDATE_SETTINGS)
+  # exclusively to org.gbos86.updater by disabling stock GMS update handlers, and keep the app hidden from the app drawer.
+  for _comp in $(cmd package query-activities --brief -a android.settings.SYSTEM_UPDATE_SETTINGS 2>/dev/null | sed -n 's/^[[:space:]]*\([^[:space:]]*\/[^[:space:]]*\)$/\1/p'); do
+    case "$_comp" in
+      "$SU_PKG"/*) ;;
+      *) pm disable "$_comp" >> "$_log" 2>&1 || true ;;
+    esac
+  done
+  pm disable "$SU_PKG/.LauncherEntry" >> "$_log" 2>&1 || true
+  su_hide_launcher_placeholder 0 >> "$_log" 2>&1 || true
+  { echo "SYSTEM_UPDATE_SETTINGS resolved:"; cmd package resolve-activity -a android.settings.SYSTEM_UPDATE_SETTINGS 2>&1 | head -n 12; } >> "$_log" 2>&1
   # Exempt it from app standby and doze, every start (idempotent; the list lives in /data/system/deviceidle.xml). Installed by pm and
   # never opened, it stayed in the NEVER standby bucket, so its jobs (the check after start, the cleanup) did not run on time
   # (JobScheduler "still in NEVER bucket", "0 EJ quota" after each reinstall, boots 16-19, 2026-11-24).
   cmd deviceidle whitelist +"$SU_PKG" >> "$_log" 2>&1 || echo "deviceidle whitelist +$SU_PKG failed" >> "$_log"
-  # The Settings entry (hook.sh gbos_settings_updater_entry): is the static overlay of Settings known and enabled? ([x] = enabled)
+  # Keep overlay diagnostic log if legacy SETTINGS_UPDATER=1 overlay is used
   { echo "overlays of com.android.settings:"; cmd overlay list com.android.settings 2>&1 | head -n 20; } >> "$_log" 2>&1
-  # Per user (the desktop user is 10, started after this runs): the overlay and the value Settings' System page reads.
-  for _u in $(pm list users 2>/dev/null | sed -n 's/.*UserInfo{\([0-9][0-9]*\):.*/\1/p'); do
-    { echo "user $_u: $(cmd overlay list --user "$_u" com.android.settings 2>&1 | grep gbos86 | tr '\n' ' ')" \
-        "config_additional_system_update_setting_enable=$(cmd overlay lookup --user "$_u" com.android.settings com.android.settings:bool/config_additional_system_update_setting_enable 2>&1 | tr '\n' ' ')"
-    } >> "$_log" 2>&1
-  done
   # the app's update check at startup (its own BOOT_COMPLETED receiver does not run until the app was opened once). The app decides
   # (Settings: "Check when the laptop starts") and waits for the network itself.
   am broadcast -a org.gbos86.updater.BOOT_CHECK -n "$SU_PKG/.BootReceiver" -f 0x20 >> "$_log" 2>&1
