@@ -387,10 +387,66 @@ gbos_modcache_save() {
   if cmp -s "$_ms_new" "$GBOS_MODCACHE"; then rm -f "$_ms_new"; else mv -f "$_ms_new" "$GBOS_MODCACHE" && log "hwdetect: driver list cache saved ($(($(wc -l < "$GBOS_MODCACHE") - 1)) modules)"; fi
 }
 
+# Surface Laptop 7th Edition (Intel): preload the patched INT3472 discrete,
+# ipu-bridge (SMO55F0), and ST vd55g0 IR flood-sensor modules from $G/kmod/ when
+# vermagic matches the running kernel. Without these, INT3472 drops the 0x10
+# DOVDD GPIO and ipu-bridge does not bind SMO55F0 to CSI2-1.
+gbos_preload_sl7_ir() {
+  local G kver m driver
+  case "$(cat /sys/class/dmi/id/product_name 2>/dev/null)" in
+    *"Surface Laptop"*"7th Edition"*) ;;
+    *) return 0 ;;
+  esac
+  G="${GBOS_ROOT:-/postinstall/gbos}"
+  [ -d "$G/kmod" ] || return 0
+  kver=$(uname -r)
+
+  # Check vermagic on the IR sensor module before touching live INT3472.
+  if [ -f "$G/kmod/vd55g0.ko" ] && command -v modinfo >/dev/null 2>&1; then
+    if ! modinfo -F vermagic "$G/kmod/vd55g0.ko" 2>/dev/null | grep -q "^${kver} "; then
+      log "hwdetect: SL7 IR kmods do not match $kver, skipping"
+      return 0
+    fi
+  fi
+
+  # Replace stock unpatched intel_skl_int3472_discrete if already bound before coldplug.
+  if [ -f "$G/kmod/intel-skl-int3472-discrete.ko" ] && [ -d /sys/module/intel_skl_int3472_discrete ]; then
+    if [ -d /sys/bus/i2c/drivers/int3472-discrete ]; then
+      for m in /sys/bus/i2c/drivers/int3472-discrete/i2c-*; do
+        [ -e "$m" ] || continue
+        echo "$(basename "$m")" > /sys/bus/i2c/drivers/int3472-discrete/unbind 2>/dev/null || true
+      done
+    fi
+    if [ -d /sys/bus/platform/drivers/int3472-discrete ]; then
+      for m in /sys/bus/platform/drivers/int3472-discrete/*; do
+        [ -e "$m" ] || continue
+        case "$(basename "$m")" in bind|unbind|uevent|module) continue ;; esac
+        echo "$(basename "$m")" > /sys/bus/platform/drivers/int3472-discrete/unbind 2>/dev/null || true
+      done
+    fi
+    rmmod intel_skl_int3472_discrete 2>/dev/null || true
+  fi
+
+  modprobe intel_skl_int3472_common 2>/dev/null || true
+  for m in \
+    "$G/kmod/intel-skl-int3472-discrete.ko" \
+    "$G/kmod/ipu-bridge.ko"
+  do
+    [ -f "$m" ] && insmod "$m" 2>/dev/null || true
+  done
+
+  modprobe intel_ipu7 2>/dev/null || true
+  modprobe ov02c10 2>/dev/null || true
+  [ -f "$G/kmod/vd55g0.ko" ] && insmod "$G/kmod/vd55g0.ko" 2>/dev/null || true
+  modprobe intel_ipu7_isys 2>/dev/null || true
+  log "hwdetect: preloaded SL7 IR modules from $G/kmod"
+}
+
 gbos_coldplug() {
   [ -f ${GBOS_MODALIAS:-/lib/modules/$(uname -r)/modules.alias} ] || { log "hwdetect: no modules.alias, skipping coldplug"; return 1; }
   gbos_preload_phy
   gbos_preload_qcom_wifi
+  gbos_preload_sl7_ir
   # The PMIC children first, as in every pass (INT3472 must find them when the list loads it).
   gbos_load_tps68470_children && gbos_modcache_load
   # Not loaded by alias: ACPI video (brightness keys), battery already built in.

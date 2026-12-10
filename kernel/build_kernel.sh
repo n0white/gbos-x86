@@ -133,6 +133,9 @@ for m in btusb btintel btrtl; do
   [ -n "\$f" ] && cp "\$f" /host/usb/kmod/\$m.ko
 done
 [ -f /build/out/v4l2loopback.ko ] && cp /build/out/v4l2loopback.ko /host/usb/kmod/v4l2loopback.ko
+[ -f /build/out/drivers/media/i2c/vd55g0.ko ] && cp /build/out/drivers/media/i2c/vd55g0.ko /host/usb/kmod/vd55g0.ko
+[ -f /build/out/drivers/media/pci/intel/ipu-bridge.ko ] && cp /build/out/drivers/media/pci/intel/ipu-bridge.ko /host/usb/kmod/ipu-bridge.ko
+[ -f /build/out/drivers/platform/x86/intel/int3472/intel_skl_int3472_discrete.ko ] && cp /build/out/drivers/platform/x86/intel/int3472/intel_skl_int3472_discrete.ko /host/usb/kmod/intel-skl-int3472-discrete.ko
 EOF
 echo "kernel: usb/out/BOOTX64.EFI ($(wc -c < "$ROOT/usb/out/BOOTX64.EFI" | tr -d " ") bytes)"
 echo "modules: $(find "$ROOT/usb/modules" -name '*.ko' | wc -l) in usb/modules/"

@@ -1,0 +1,104 @@
+From: gbos86 <gbos86@local>
+Subject: [PATCH] platform/x86/intel/int3472: support 0x10 dovdd supply and _DEP recovery
+
+---
+--- a/include/linux/platform_data/x86/int3472.h
++++ b/include/linux/platform_data/x86/int3472.h
+@@ -26,6 +26,7 @@
+ #define INT3472_GPIO_TYPE_POWER_ENABLE				0x0b
+ #define INT3472_GPIO_TYPE_CLK_ENABLE				0x0c
+ #define INT3472_GPIO_TYPE_PRIVACY_LED				0x0d
++#define INT3472_GPIO_TYPE_DOVDD					0x10
+ #define INT3472_GPIO_TYPE_HANDSHAKE				0x12
+ #define INT3472_GPIO_TYPE_HOTPLUG_DETECT			0x13
+ 
+@@ -34,7 +35,7 @@
+ #define INT3472_MAX_REGULATORS					3
+ 
+ /* E.g. "avdd\0" */
+-#define GPIO_SUPPLY_NAME_LENGTH				5
++#define GPIO_SUPPLY_NAME_LENGTH				8
+ /* 12 chars for acpi_dev_name() + "-", e.g. "ABCD1234:00-" */
+ #define GPIO_REGULATOR_NAME_LENGTH				(12 + GPIO_SUPPLY_NAME_LENGTH)
+ /* lower- and upper-case mapping */
+--- a/drivers/platform/x86/intel/int3472/discrete.c
++++ b/drivers/platform/x86/intel/int3472/discrete.c
+@@ -221,6 +221,10 @@
+ 		break;
+ 	case INT3472_GPIO_TYPE_POWER_ENABLE:
+ 		*con_id = "avdd";
++		*gpio_flags = GPIO_ACTIVE_HIGH;
++		break;
++	case INT3472_GPIO_TYPE_DOVDD:
++		*con_id = "dovdd";
+ 		*gpio_flags = GPIO_ACTIVE_HIGH;
+ 		break;
+ 	case INT3472_GPIO_TYPE_HANDSHAKE:
+@@ -332,6 +336,7 @@
+ 	case INT3472_GPIO_TYPE_CLK_ENABLE:
+ 	case INT3472_GPIO_TYPE_PRIVACY_LED:
+ 	case INT3472_GPIO_TYPE_POWER_ENABLE:
++	case INT3472_GPIO_TYPE_DOVDD:
+ 	case INT3472_GPIO_TYPE_HANDSHAKE:
+ 		gpio = skl_int3472_gpiod_get_from_temp_lookup(int3472, agpio, con_id, gpio_flags);
+ 		if (IS_ERR(gpio)) {
+@@ -356,6 +361,7 @@
+ 		case INT3472_GPIO_TYPE_POWER_ENABLE:
+ 			second_sensor = int3472->quirks.avdd_second_sensor;
+ 			fallthrough;
++			case INT3472_GPIO_TYPE_DOVDD:
+ 	case INT3472_GPIO_TYPE_HANDSHAKE:
+ 			ret = skl_int3472_register_regulator(int3472, gpio, enable_time_us,
+ 							     con_id, second_sensor);
+@@ -430,6 +436,36 @@
+ static void skl_int3472_discrete_remove(struct platform_device *pdev)
+ {
+ 	int3472_discrete_cleanup(platform_get_drvdata(pdev));
++}
++
++static int skl_int3472_find_dep_child(struct acpi_device *child, void *data)
++{
++	struct int3472_discrete_device *int3472 = data;
++	struct acpi_handle_list dep_devices = {};
++	u32 i;
++
++	if (!acpi_has_method(child->handle, "_DEP"))
++		return 0;
++
++	if (!acpi_evaluate_reference(child->handle, "_DEP", NULL, &dep_devices))
++		return 0;
++
++	for (i = 0; i < dep_devices.count; i++) {
++		if (dep_devices.handles[i] == int3472->adev->handle) {
++			acpi_handle_list_free(&dep_devices);
++			int3472->sensor = acpi_dev_get(child);
++			int3472->sensor_name = devm_kasprintf(int3472->dev, GFP_KERNEL,
++							    I2C_DEV_NAME_FORMAT,
++							    acpi_dev_name(child));
++			if (!int3472->sensor_name)
++				return -ENOMEM;
++			dev_info(int3472->dev, "Recovered consumer %s from ACPI _DEP\n",
++				 int3472->sensor_name);
++			return 1;
++		}
++	}
++	acpi_handle_list_free(&dep_devices);
++	return 0;
+ }
+ 
+ static int skl_int3472_discrete_probe(struct platform_device *pdev)
+@@ -476,6 +512,14 @@
+ 
+ 	ret = skl_int3472_get_sensor_adev_and_name(&pdev->dev, &int3472->sensor,
+ 						   &int3472->sensor_name);
++	if (ret && acpi_dev_parent(adev)) {
++		ret = acpi_dev_for_each_child(acpi_dev_parent(adev),
++					      skl_int3472_find_dep_child, int3472);
++		if (ret == 1)
++			ret = 0;
++		else if (ret >= 0)
++			ret = -ENODEV;
++	}
+ 	if (ret)
+ 		return ret;
+ 

@@ -327,6 +327,50 @@ static void process_frame_yuyv_scaled(const uint16_t *raw, uint8_t *yuyv_out, in
     }
 }
 
+static int render_ir_preview_yuyv(uint8_t *yuyv_out, int out_w, int out_h) {
+    static uint8_t pkt[16 + 640 * 480];
+    int fd = open("/tmp/cam_ir_preview.bin", O_RDONLY);
+    if (fd < 0) return -1;
+    size_t got = 0;
+    while (got < sizeof(pkt)) {
+        ssize_t r = read(fd, pkt + got, sizeof(pkt) - got);
+        if (r <= 0) break;
+        got += (size_t)r;
+    }
+    close(fd);
+    if (got != sizeof(pkt)) return -1;
+    uint32_t *hdr = (uint32_t *)pkt;
+    if (hdr[0] != 0x49525056u || hdr[1] != 640 || hdr[2] != 480) return -1;
+    const uint8_t *gray = pkt + 16;
+
+    // Preserve 4:3 framing cleanly for any out_w x out_h requested by Camera HAL
+    double out_aspect = (double)out_w / (double)out_h;
+    int crop_w = 640, crop_h = 480, crop_x = 0, crop_y = 0;
+    if (out_aspect > (4.0 / 3.0) + 0.05) {
+        // e.g. 16:9: center-crop height to match aspect
+        crop_h = (int)(640.0 / out_aspect + 0.5);
+        if (crop_h > 480) crop_h = 480;
+        crop_y = (480 - crop_h) / 2;
+    }
+    for (int y = 0; y < out_h; y++) {
+        int sy = crop_y + (y * crop_h) / out_h;
+        if (sy >= 480) sy = 479;
+        const uint8_t *srow = gray + sy * 640;
+        uint8_t *drow = yuyv_out + y * out_w * 2;
+        for (int x = 0; x < out_w; x += 2) {
+            int sx0 = crop_x + (x * crop_w) / out_w;
+            int sx1 = crop_x + ((x + 1) * crop_w) / out_w;
+            if (sx0 >= 640) sx0 = 639;
+            if (sx1 >= 640) sx1 = 639;
+            drow[x * 2 + 0] = srow[sx0];
+            drow[x * 2 + 1] = 128;
+            drow[x * 2 + 2] = srow[sx1];
+            drow[x * 2 + 3] = 128;
+        }
+    }
+    return 0;
+}
+
 static int configure_hardware(const char *media_dev) {
     int mfd = open(media_dev, O_RDWR);
     if (mfd >= 0) {
@@ -358,6 +402,17 @@ static int configure_hardware(const char *media_dev) {
     }
 
     for (int i = 0; i < 32; i++) {
+        char sysn[128], sname[128] = {0};
+        snprintf(sysn, sizeof(sysn), "/sys/class/video4linux/v4l-subdev%d/name", i);
+        FILE *nf = fopen(sysn, "r");
+        if (nf) {
+            if (!fgets(sname, sizeof(sname), nf)) sname[0] = 0;
+            fclose(nf);
+        }
+        // Only configure ov02c10 and Intel IPU7 CSI2 0; never overwrite CSI2 1 or vd55g0 IR controls
+        if (sname[0] && !strstr(sname, "ov02c10") && !strstr(sname, "CSI2 0")) {
+            continue;
+        }
         char sdev[64];
         snprintf(sdev, sizeof(sdev), "/dev/v4l-subdev%d", i);
         int sfd = open(sdev, O_RDWR);
@@ -531,6 +586,28 @@ int main(int argc, char *argv[]) {
                 printf("Reader gone: sensor stopped (LED off)\n");
             }
             usleep(10000);
+            continue;
+        }
+
+        if (access("/tmp/cam_ir_preview_active", F_OK) == 0) {
+            if (hardware_streaming) {
+                ioctl(cap_fd, VIDIOC_STREAMOFF, &type);
+                hardware_streaming = 0;
+                printf("IR enroll preview active: paused RGB sensor\n");
+            }
+            struct v4l2_format cur_ofmt;
+            memset(&cur_ofmt, 0, sizeof(cur_ofmt));
+            cur_ofmt.type = V4L2_BUF_TYPE_VIDEO_OUTPUT;
+            int cur_w = OUT_WIDTH, cur_h = OUT_HEIGHT;
+            if (ioctl(out_fd, VIDIOC_G_FMT, &cur_ofmt) == 0 &&
+                cur_ofmt.fmt.pix.width > 0 && cur_ofmt.fmt.pix.height > 0) {
+                cur_w = cur_ofmt.fmt.pix.width;
+                cur_h = cur_ofmt.fmt.pix.height;
+            }
+            if (render_ir_preview_yuyv(yuyv_frame, cur_w, cur_h) == 0) {
+                write(out_fd, yuyv_frame, (size_t)cur_w * cur_h * 2);
+            }
+            usleep(33000);
             continue;
         }
         if (!hardware_streaming) {
