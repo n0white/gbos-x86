@@ -14,6 +14,7 @@ What it does
                                                  its exports match Google's copy, else tools/sha_redirect.py (SHA-NI block functions
                                                  jump to the scalar ones) (system, vendor, APEX copies)
        libkm_compat  tools/patch_km_compat.py    software KeyMint for every security level
+       audio_capture tools/patch_audio_capture.py allow system playback capture for all apps (libaudiopolicycomponents.so)
   2. system_ext_manifest.xml: Google's VINTF manifest minus the Trusty KeyMint/RKP/SecureClock declarations.
   3. usb/patched/MANIFEST: one line per patch with the sha256 of the original it was made from. hook.sh, early_patch.sh and
      apex_patch.sh read it (nothing is hard-coded in the scripts any more) and bind a patch only over a file with that hash.
@@ -40,6 +41,7 @@ TARGETS = [
     ('early', 'system', 'lib64/libcrypto.so', '/new/system/lib64/libcrypto.so', 'boringssl_replace.py', 'patched/system.libcrypto.so'),
     ('early', 'vendor', 'lib64/libcrypto.so', '/new/vendor/lib64/libcrypto.so', 'boringssl_replace.py', 'patched/vendor.libcrypto.so'),
     ('bind', 'system', 'lib64/libkm_compat.so', '/new/system/lib64/libkm_compat.so', 'patch_km_compat.py', 'libkm_compat.so'),
+    ('bind', 'system', 'lib64/libaudiopolicycomponents.so', '/new/system/lib64/libaudiopolicycomponents.so', 'patch_audio_capture.py', 'patched/libaudiopolicycomponents.so'),
 ]
 # The Conscrypt APEX's libcrypto is the reference; every APEX copy with the same hash is bound to the same patched file.
 APEX_REF = ('com.google.android.conscrypt', 'lib64/libcrypto.so', 'boringssl_replace.py', 'patched/conscrypt.libcrypto.so')
