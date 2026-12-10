@@ -167,16 +167,15 @@ last_applied_profile="$active_profile"
 
 last_lid="open"
 saved_brt=26786
-last_susp=$(cat /sys/power/suspend_stats/success 2>/dev/null)
-[ -z "$last_susp" ] && last_susp=0
+last_susp="$(cat /sys/power/suspend_stats/success 2>/dev/null):$(cat /sys/power/suspend_stats/fail 2>/dev/null)"
 
 while true; do
   [ "$nos2idle" = "1" ] && echo "gbos_nos2idle" > /sys/power/wake_lock 2>/dev/null
 
-  # After waking from s2idle, quickspi resets the touchpad out of IPTS raw mode;
+  # After waking from s2idle (including aborted suspends where quickspi already
+  # ran suspend/resume), quickspi resets the touchpad out of IPTS raw mode;
   # restart iptsd (iptsd-run.sh respawns it) so multitouch gestures resume immediately.
-  cur_susp=$(cat /sys/power/suspend_stats/success 2>/dev/null)
-  [ -z "$cur_susp" ] && cur_susp=0
+  cur_susp="$(cat /sys/power/suspend_stats/success 2>/dev/null):$(cat /sys/power/suspend_stats/fail 2>/dev/null)"
   if [ "$cur_susp" != "$last_susp" ]; then
     last_susp="$cur_susp"
     killall iptsd 2>/dev/null
