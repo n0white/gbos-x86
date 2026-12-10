@@ -192,10 +192,10 @@ OPEN_ALPHA_CFG="THERMAL_HAL=0"
 # modules, r5's plus the 7320's camera/PMIC drivers (TPS68470, INT3472, IPU6, OV5675/OV8856, DW9714), USB-C (ucsi_acpi), HDCP
 # (mei_hdcp), intel_pmc_core/PMT, rtw89_8852bt(e), soc_button_array, amd-pmc and mwifiex_sdio. r5 (kernel #42) has no clk-tps68470,
 # and on a Latitude 7320 hwdetect.sh then loaded no driver at all (no i915: black screen, SurfaceFlinger "no suitable EGLConfig").
-REL=https://github.com/n0white/gbos-x86/releases/download/sl7-r1
-MODS=gbos86-modules-6.18.21-gbos-whl-sl7-r1.tar.xz;        MODS_SHA=98d422dc59c18181e39a4b3d8558167525e16ca72fb79d1244bc18ce49197cc6
-REL_ST=https://github.com/n0white/gbos-x86/releases/download/sl7-r1
-ST=gbos86-surface-tools-sl7-r1.tar.xz;                      ST_SHA=5caddb0141786e72ef9c0b48b257e84aeb6a6e5a23459ddabd8389e86a907ce4
+REL=https://github.com/n0white/gbos-x86/releases/download/sl7-r2
+MODS=gbos86-modules-6.18.21-gbos-whl-sl7-r2.tar.xz;        MODS_SHA=7a7013a5f9bb6f39ad7ca0ec53c2004431505b23d3a39af13cdb9216c71037ab
+REL_ST=https://github.com/n0white/gbos-x86/releases/download/sl7-r2
+ST=gbos86-surface-tools-sl7-r2.tar.xz;                      ST_SHA=601c57ae2c463c3f5266705a3022615b36a1698b602fcb0c7f26e7f0e74d2e60
 REL_FW=https://github.com/linuxkid473/gbos-x86/releases/download/v35
 FW=gbos86-firmware-12dfe670-sof2026.09.2-r4.tar.xz;        FW_SHA=8ad4ce620194e6555fe747bff95eb75b74c3c8f198ff7e3d5280c02f37bb1463
 # KernelSU's userspace (the kernel part is built into the kernel, see kernel/kernelsu/): the manager app and the daemon.
@@ -306,7 +306,7 @@ want_radv && NEED="$NEED\n  - $RADV (AMD GPU Vulkan driver RADV, from this proje
 have_ksu || NEED="$NEED\n  - $KSU_APK + $KSUD (19 MB, from the KernelSU release on GitHub)"
 have_upd || NEED="$NEED\n  - $UPD (the gbOS86 Updater app for over-the-air updates, 0.3 MB, from this project's GitHub release)"
 if ! have_surface_tools && [ "${GBOS_SURFACE_TOOLS:-1}" != 0 ] && [ "${GBOS_SURFACE_TOOLS_BUILD:-0}" != 1 ]; then
-  NEED="$NEED\n  - $ST (Surface Laptop 7 iptsd/surface-webcam helpers, 1.2 MB, from release sl7-r1; GBOS_SURFACE_TOOLS_BUILD=1 builds from source)"
+  NEED="$NEED\n  - $ST (Surface Laptop 7 iptsd/surface-webcam helpers, 1.2 MB, from release sl7-r2; GBOS_SURFACE_TOOLS_BUILD=1 builds from source)"
 fi
 if ! have_face_models && [ "${GBOS_FACE_UNLOCK:-1}" != 0 ]; then
   NEED="$NEED\n  - ONNX Runtime 1.20.0 + YuNet/SFace models (~29 MB, for Surface Laptop 7 IR Face Unlock; GBOS_FACE_UNLOCK=0 to skip)"
