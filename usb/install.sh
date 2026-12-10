@@ -51,6 +51,35 @@ ask() { printf '%s' "$1" > $TTY; read -r REPLY < $TTY; echo "$1$REPLY" >> $L/ins
 # check SOURCE COPY: byte-for-byte compare (the page cache is dropped before verifying, so this re-reads the copy from the disk). Much
 # faster than hashing both files with busybox's software sha256 (that took minutes for the 5 GB system image).
 check() { cmp -s "$1" "$2" || die "verify failed: $2"; echo "ok $2" >> $L/install.log; }
+verify_dir() {
+  _vd=$1
+  (cd "$G/$_vd" && find . -type f | sed 's|^\./||') > /tmp/verify_files.list
+  _tot=$(wc -l < /tmp/verify_files.list | tr -d ' ')
+  [ -n "$_tot" ] || _tot=0
+  say "  Verifying $_vd/ ($_tot files) ..."
+  _i=0
+  : > /tmp/verify_dir.log
+  while read -r _vf; do
+    _i=$((_i + 1))
+    cmp -s "$G/$_vd/$_vf" "/mnt/nsys/gbos/$_vd/$_vf" || {
+      cat /tmp/verify_dir.log >> "$L/install.log"
+      rm -f /tmp/verify_dir.log /tmp/verify_files.list
+      die "verify failed: /mnt/nsys/gbos/$_vd/$_vf"
+    }
+    echo "ok /mnt/nsys/gbos/$_vd/$_vf" >> /tmp/verify_dir.log
+    if [ $SPEECH = 0 ] && [ $((_i % 25)) = 0 ]; then
+      printf "\r    %s/: %d/%d files..." "$_vd" "$_i" "$_tot" > $TTY
+    fi
+  done < /tmp/verify_files.list
+  rm -f /tmp/verify_files.list
+  if [ $SPEECH = 0 ]; then
+    printf "\r    %s/: %d/%d files OK       \n" "$_vd" "$_tot" "$_tot" > $TTY
+  else
+    say "    $_vd/: $_tot/$_tot OK"
+  fi
+  cat /tmp/verify_dir.log >> "$L/install.log"
+  rm -f /tmp/verify_dir.log
+}
 # super_check_stick: the stick's super.img against the sha256 its system.manifest lists, before it is copied. A damaged stick (Latitude
 # 5300, 2026-11-30: 507 MiB of zeroed blocks inside super.img) passed the size and header checks and the NVMe got the damage. Sets
 # SUPER_OK=1 when the hash matched. No manifest, or a manifest listing another size (stale, e.g. deploy_stick.sh --over-set): logged,
@@ -357,11 +386,13 @@ if [ "${ACTION:-install}" = update ]; then
     case " $STAMPED " in *" $f "*) if stamp_same $f; then SKIP="$SKIP $f"; say "  $f unchanged, skipped"; continue; fi;; esac
     cmp -s $G/$f /mnt/nsys/gbos/$f && continue
     [ "$f" = super.img ] && super_check_stick
-    say "  $f"; cp $G/$f /mnt/nsys/gbos/$f || die "copy $f failed"
+    if [ "$f" = super.img ]; then say "  copying $f (~3.7 GB) ..."; else say "  copying $f"; fi
+    cp $G/$f /mnt/nsys/gbos/$f || die "copy $f failed"
   done
   for d in $DIRS; do
     case " $STAMPED " in *" $d "*) if stamp_same $d; then SKIP="$SKIP $d"; say "  $d/ unchanged, skipped"; continue; fi;; esac
-    say "  $d/"; rm -rf /mnt/nsys/gbos/$d; (cd "$G" && tar -cf - "$d") | (cd /mnt/nsys/gbos && tar -xf -) || cp -r "$G/$d" /mnt/nsys/gbos/ || die "copy $d/ failed"
+    _dc=$(find "$G/$d" -type f 2>/dev/null | wc -l | tr -d ' ')
+    say "  copying $d/ ($_dc files) ..."; rm -rf /mnt/nsys/gbos/$d; (cd "$G" && tar -cf - "$d") | (cd /mnt/nsys/gbos && tar -xf -) || cp -r "$G/$d" /mnt/nsys/gbos/ || die "copy $d/ failed"
   done
   if [ $SHARED_EFI = 1 ]; then
     rm -f /mnt/nefi/EFI/gbos86/BOOTX64.NEW
@@ -378,10 +409,16 @@ if [ "${ACTION:-install}" = update ]; then
   # Settings such as DENSITY follow the stick; the installed copy always boots normally.
   write_installed_cfg
   sync; echo 3 > /proc/sys/vm/drop_caches
-  say "Verifying ..."
+  say "Verifying written files (no cache) ..."
+  say "  Verifying BOOTX64.EFI ..."
   if [ $SHARED_EFI = 1 ]; then check $KERNEL /mnt/nefi/EFI/gbos86/BOOTX64.EFI; else check $KERNEL /mnt/nefi/EFI/BOOT/BOOTX64.EFI; fi
-  for f in $FILES; do is_skipped $f || check $G/$f /mnt/nsys/gbos/$f; done
-  for d in $DIRS; do is_skipped $d && continue; (cd $G && find $d -type f) | while read f; do check $G/$f /mnt/nsys/gbos/$f; done || exit 1; done || die "verify failed"
+  say "  Verifying system files ..."
+  for f in $FILES; do
+    is_skipped $f && continue
+    [ "$f" = super.img ] && say "  Verifying super.img (byte-by-byte ~3.7 GB, please wait) ..."
+    check $G/$f /mnt/nsys/gbos/$f
+  done
+  for d in $DIRS; do is_skipped $d && continue; verify_dir "$d"; done
   m1_finish
   umount /mnt/nefi /mnt/nsys /mnt/stickefi 2>/dev/null || true; sync
   say ""
@@ -809,9 +846,11 @@ write_installed_cfg
 sync; echo 3 > /proc/sys/vm/drop_caches
 
 say "Verifying installation integrity ..."
+say "  Verifying BOOTX64.EFI ..."
 if [ "$INSTALL_MODE" = dualboot ]; then check $KERNEL /mnt/nefi/EFI/gbos86/BOOTX64.EFI; else check $KERNEL /mnt/nefi/EFI/BOOT/BOOTX64.EFI; fi
 for f in $FILES; do
   if [ "$f" = "super.img" ]; then
+    say "  Verifying super.img (size & header$([ $SUPER_OK = 1 ] && echo ' + full 3.7 GB compare')) ..."
     _sz_src=$(stat -c %s "$G/super.img" 2>/dev/null || echo 0)
     _sz_dst=$(stat -c %s "/mnt/nsys/gbos/super.img" 2>/dev/null || echo 0)
     [ "$_sz_src" = "$_sz_dst" ] || die "verify failed: super.img size mismatch ($_sz_dst != $_sz_src)"
@@ -827,6 +866,7 @@ for d in $DIRS; do
   _cnt_src=$(find "$G/$d" -type f | wc -l)
   _cnt_dst=$(find "/mnt/nsys/gbos/$d" -type f | wc -l)
   [ "$_cnt_src" = "$_cnt_dst" ] || die "verify failed: $d file count mismatch"
+  say "  Verifying $d/ ($_cnt_dst/$_cnt_src files OK)"
   echo "ok $d ($_cnt_dst files)" >> $L/install.log
 done
 m1_finish
