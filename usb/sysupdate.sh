@@ -1079,7 +1079,7 @@ cmd_install_app() {
   { echo "mounts: $SU_PI: $(su_mntline "$SU_PI")"; echo "mounts: $SU_RW_DIR/stick: $(su_mntline "$SU_RW_DIR/stick")"; } >> "$_log" 2>/dev/null
   _h=$(su_sha "$_apk")
   _pm_path=$(pm path "$SU_PKG" 2>/dev/null || true)
-  _sysapk=/system_ext/app/GbosUpdater/GbosUpdater.apk
+  _sysapk=/system_ext/priv-app/GbosUpdater/GbosUpdater.apk
   if [ -n "$_pm_path" ] && [ "$(cat "$_stamp" 2>/dev/null)" = "$_h" ]; then
     echo "updater app $_h already installed ($_pm_path)" >> "$_log"
   elif [ "$_pm_path" = "package:$_sysapk" ] && cmp -s "$_apk" "$_sysapk" 2>/dev/null; then

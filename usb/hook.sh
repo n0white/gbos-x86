@@ -343,12 +343,13 @@ gbos_enable_latitude7320_brightness() {
 }
 gbos_enable_latitude7320_brightness
 
-# Stage gbos86-updater.apk into /system_ext/app/GbosUpdater/GbosUpdater.apk before zygote starts so Android
-# Settings' stock "System update" entry (PackageManager.MATCH_SYSTEM_ONLY on android.settings.SYSTEM_UPDATE_SETTINGS)
-# launches org.gbos86.updater.MainActivity directly. Preserves Google's /system_ext/app/* via bind mounts.
+# Stage gbos86-updater.apk into /system_ext/priv-app/GbosUpdater/GbosUpdater.apk before zygote starts so Android
+# preserves its android:priority="1000" over GMS SystemUpdateActivity (priority=1, which GMS re-enables per user)
+# and stock Settings > System > Software update > "System update" launches org.gbos86.updater.MainActivity.
+# Preserves Google's /system_ext/priv-app/* via bind mounts.
 gbos_system_updater_app() {
   GBOS_SYSTEM_UPDATER_STAGED=0
-  _su_app_dir=${NEWROOT:-/new}/system_ext/app
+  _su_app_dir=${NEWROOT:-/new}/system_ext/priv-app
   _su_app_src=$G/gbos86-updater.apk
   _su_app_dst=$_su_app_dir/GbosUpdater/GbosUpdater.apk
   [ -s "$_su_app_src" ] && [ -d "$_su_app_dir" ] || return 0
@@ -359,27 +360,27 @@ gbos_system_updater_app() {
   fi
   if ! { mkdir -p "$_su_app_dir/GbosUpdater" 2>/dev/null && cp "$_su_app_src" "$_su_app_dst.part" 2>/dev/null && mv -f "$_su_app_dst.part" "$_su_app_dst"; }; then
     rm -rf "$_su_app_dir/GbosUpdater" 2>/dev/null || true
-    if ! { mkdir -p /tmp/seapp && mount --bind "$_su_app_dir" /tmp/seapp && mount -t tmpfs -o mode=0755 tmpfs "$_su_app_dir"; }; then
-      log "hook: System updater app NOT staged (cannot make /system_ext/app writable)"; return 1
+    if ! { mkdir -p /tmp/seprivapp && mount --bind "$_su_app_dir" /tmp/seprivapp && mount -t tmpfs -o mode=0755 tmpfs "$_su_app_dir"; }; then
+      log "hook: System updater app NOT staged (cannot make /system_ext/priv-app writable)"; return 1
     fi
-    for _se_e in /tmp/seapp/*; do
+    for _se_e in /tmp/seprivapp/*; do
       [ -e "$_se_e" ] || continue
       if [ -d "$_se_e" ]; then
-        mkdir -p "$_su_app_dir/${_se_e##*/}" && mount --bind "$_se_e" "$_su_app_dir/${_se_e##*/}"           || log "hook: System updater app: could not keep /system_ext/app/${_se_e##*/}"
+        mkdir -p "$_su_app_dir/${_se_e##*/}" && mount --bind "$_se_e" "$_su_app_dir/${_se_e##*/}"           || log "hook: System updater app: could not keep /system_ext/priv-app/${_se_e##*/}"
       else
-        touch "$_su_app_dir/${_se_e##*/}" && mount --bind "$_se_e" "$_su_app_dir/${_se_e##*/}"           || log "hook: System updater app: could not keep /system_ext/app/${_se_e##*/}"
+        touch "$_su_app_dir/${_se_e##*/}" && mount --bind "$_se_e" "$_su_app_dir/${_se_e##*/}"           || log "hook: System updater app: could not keep /system_ext/priv-app/${_se_e##*/}"
       fi
     done
     mkdir -p "$_su_app_dir/GbosUpdater" && chmod 0755 "$_su_app_dir/GbosUpdater"       && cp "$_su_app_src" "$_su_app_dst"       || { log "hook: System updater app NOT staged (copy failed)"; return 1; }
   fi
   chmod 0644 "$_su_app_dst"
   GBOS_SYSTEM_UPDATER_STAGED=1
-  log "hook: System updater app staged at /system_ext/app/GbosUpdater/GbosUpdater.apk"
+  log "hook: System updater app staged at /system_ext/priv-app/GbosUpdater/GbosUpdater.apk"
 }
 gbos_system_updater_app
 
 # Settings > System > Software update > "gbOS86 updates": legacy secondary entry via Settings overlay.
-# Skipped automatically once /system_ext/app/GbosUpdater is staged so stock "System update" is the single entry
+# Skipped automatically once /system_ext/priv-app/GbosUpdater is staged so stock "System update" is the single entry
 # (set SETTINGS_UPDATER=1 in gbos.cfg to restore the secondary entry).
 gbos_settings_updater_entry() {
   if [ "${GBOS_SYSTEM_UPDATER_STAGED:-0}" = 1 ] && [ "${SETTINGS_UPDATER:-0}" != 1 ]; then

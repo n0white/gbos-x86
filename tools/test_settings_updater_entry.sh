@@ -27,10 +27,10 @@ check "the launcher icon is an alias of MainActivity (hidden by default)" "grep 
 check "MainActivity handles stock SYSTEM_UPDATE_SETTINGS" "sed -n '/android:name=\".MainActivity\"/,/<\/activity>/p' '$M' | grep -q 'android.settings.SYSTEM_UPDATE_SETTINGS'"
 sed -n '/^gbos_system_updater_app() {$/,/^}$/p' "$ROOT/usb/hook.sh" > "$T/sysapp.sh"
 check "hook.sh defines and calls gbos_system_updater_app" "[ -s '$T/sysapp.sh' ] && grep -qx 'gbos_system_updater_app' '$ROOT/usb/hook.sh'"
-mkdir -p "$T/se/system_ext/app" "$T/seg"
+mkdir -p "$T/se/system_ext/priv-app" "$T/seg"
 echo fakeapk > "$T/seg/gbos86-updater.apk"
 ( log() { echo "$*" >> "$T/syslog"; }; G=$T/seg; NEWROOT=$T/se; . "$T/sysapp.sh"; gbos_system_updater_app )
-check "gbos_system_updater_app stages /system_ext/app/GbosUpdater/GbosUpdater.apk (0644)" "cmp -s '$T/seg/gbos86-updater.apk' '$T/se/system_ext/app/GbosUpdater/GbosUpdater.apk' && [ \"\$(stat -c %a '$T/se/system_ext/app/GbosUpdater/GbosUpdater.apk')\" = 644 ]"
+check "gbos_system_updater_app stages /system_ext/priv-app/GbosUpdater/GbosUpdater.apk (0644)" "cmp -s '$T/seg/gbos86-updater.apk' '$T/se/system_ext/priv-app/GbosUpdater/GbosUpdater.apk' && [ \"\$(stat -c %a '$T/se/system_ext/priv-app/GbosUpdater/GbosUpdater.apk')\" = 644 ]"
 check "Launcher.java names that alias and refuses to hide without the Settings entry" "grep -q 'org.gbos86.updater.LauncherEntry' '$ROOT/updater-app/src/org/gbos86/updater/Launcher.java' && grep -q 'if (hide && !settingsEntry(c))' '$ROOT/updater-app/src/org/gbos86/updater/Launcher.java'"
 check "boot shows a hidden icon again when the entry is gone" "grep -q 'Launcher.ensureReachable(c)' '$ROOT/updater-app/src/org/gbos86/updater/BootReceiver.java'"
 check "the root service's launcher action sets only show_hidden_icon_apps_enabled" "grep -q '^    launcher)' '$ROOT/usb/sysupdate.sh' && [ \"\$(grep -c 'settings put' '$ROOT/usb/sysupdate.sh')\" = 1 ] && grep -qF 'settings put global show_hidden_icon_apps_enabled' '$ROOT/usb/sysupdate.sh'"
