@@ -252,9 +252,9 @@ IPU7_FW_SHA=d9f5751638a5e4e3eba32fdffb9043425ffd1451e9b9d96d767b489a4b71b80d
 ORT_AAR_URL=https://repo1.maven.org/maven2/com/microsoft/onnxruntime/onnxruntime-android/1.20.0/onnxruntime-android-1.20.0.aar
 ORT_AAR_SHA=07a8f71ef890afed8c6087a56220e6d558a492804276ee2dd7cb7f6262242027
 ORT_SO_SHA=047705ab42981a4884eec435f60cc1a311e40414cd52fa2f252da2b473756844
-YUNET_URL=https://raw.githubusercontent.com/opencv/opencv_zoo/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx
+YUNET_URL=https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx
 YUNET_SHA=8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4
-SFACE_URL=https://raw.githubusercontent.com/opencv/opencv_zoo/main/models/face_recognition_sface/face_recognition_sface_2021dec_int8bq.onnx
+SFACE_URL=https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/face_recognition_sface/face_recognition_sface_2021dec_int8bq.onnx
 SFACE_SHA=fb143eea07838aa532d1c95df5f69899974ea0140e1fba05e94204be13ed74ee
 have_face_models() { [ -s usb/face/libonnxruntime.so ] && [ -s usb/face/yunet.onnx ] && [ -s usb/face/sface_int8.onnx ]; }
 want_radv() { [ -n "$RADV_SHA" ] && [ "${GBOS_RADV:-1}" != 0 ] && [ ! -f usb/patched/vulkan.radv.so ]; }
