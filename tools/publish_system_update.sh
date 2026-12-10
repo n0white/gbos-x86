@@ -253,7 +253,7 @@ fi
 say "uploading"
 _nf=$T/notes; { echo "${LABEL:+$LABEL: }gbOS86 system update $SEQ (Google build $GB, commit $COMMIT)."; echo
   echo "Installed by the gbOS86 Updater app on the laptop. The files are signed; the laptop checks them before installing."
-  sed -n 's/^note /- /p' "$REL/gbos86-update.feed" | grep -v '^- GBOS Update #'; } > "$_nf"
+  sed -n 's/^note /- /p' "$REL/gbos86-update.feed" | grep -v '^- GBOS Update #' || true; } > "$_nf"
 # shellcheck disable=SC2046
 gh release create "$TAG" --repo "$REPO" --title "${LABEL:-gbOS86 system update $SEQ}" --notes-file "$_nf" --latest=false \
   "$REL"/*.tar "$REL/$NAME.manifest" "$REL/gbos86-update.feed" || die "creating release $TAG failed"
