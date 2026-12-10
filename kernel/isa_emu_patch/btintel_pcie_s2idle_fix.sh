@@ -145,8 +145,31 @@ if marker not in text:
     assert old_resume in text, "old_resume not found in btintel_pcie.c"
     text = text.replace(old_resume, new_resume, 1)
 
-    with open(p, "w", encoding="utf-8") as f:
-        f.write(text)
+if "Do shared hardware reset" not in text:
+    old_cfg = """\tdata->base_addr = pcim_iomap_region(pdev, 0, KBUILD_MODNAME);
+\tif (IS_ERR(data->base_addr))
+\t\treturn PTR_ERR(data->base_addr);
+
+\terr = btintel_pcie_setup_irq(data);"""
+
+    new_cfg = """\tdata->base_addr = pcim_iomap_region(pdev, 0, KBUILD_MODNAME);
+\tif (IS_ERR(data->base_addr))
+\t\treturn PTR_ERR(data->base_addr);
+
+\t/* Do shared hardware reset to ensure a clean start before
+\t * configuring interrupts (upstream 1465494e8d07).
+\t */
+\terr = btintel_pcie_reset_bt(data);
+\tif (err)
+\t\treturn err;
+
+\terr = btintel_pcie_setup_irq(data);"""
+
+    assert old_cfg in text, "old_cfg not found in btintel_pcie.c"
+    text = text.replace(old_cfg, new_cfg, 1)
+
+with open(p, "w", encoding="utf-8") as f:
+    f.write(text)
 
 print("btintel_pcie_s2idle_fix: ok")
 PY

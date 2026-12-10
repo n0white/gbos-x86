@@ -147,6 +147,23 @@ for _wk in /sys/bus/acpi/devices/PNP0C0D:00/power/wakeup /sys/devices/LNXSYSTM:0
   [ -w "$_wk" ] && echo enabled > "$_wk" 2>/dev/null
 done
 
+# Recover Intel PCIe Bluetooth (0000:00:14.7) if it entered error state during
+# parallel early-boot probe with iwlwifi: PCIe FLR + reload after Wi-Fi settles.
+if [ -d /sys/bus/pci/devices/0000:00:14.7 ]; then
+  if dmesg | grep -q "Bluetooth: hci0: Intel Soft Reset failed" && \
+     ! dmesg | grep -q "Bluetooth: hci0: Fseq status: Success"; then
+    _bt_ko="/postinstall/gbos/modules/lib/modules/$(uname -r)/kernel/drivers/bluetooth/btintel_pcie.ko"
+    rmmod btintel_pcie 2>/dev/null
+    [ -w /sys/bus/pci/devices/0000:00:14.7/reset ] && echo 1 > /sys/bus/pci/devices/0000:00:14.7/reset 2>/dev/null
+    sleep 1
+    if [ -f "$_bt_ko" ]; then
+      insmod "$_bt_ko" 2>/dev/null
+    else
+      modprobe btintel_pcie 2>/dev/null
+    fi
+  fi
+fi
+
 settings put global lid_behavior 1 2>/dev/null
 
 # Check if User 10 already requested a profile before daemon restart
