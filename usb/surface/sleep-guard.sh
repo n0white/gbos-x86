@@ -139,6 +139,9 @@ for _pci in 0000:00:10.0 0000:00:10.1 0000:00:13.0 0000:00:1e.0; do
   [ -w "/sys/bus/pci/devices/$_pci/power/control" ] && echo auto > "/sys/bus/pci/devices/$_pci/power/control" 2>/dev/null
 done
 
+# Enable async PM resume on Surface Serial Hub so it runs in parallel with GPU/audio
+[ -w /sys/bus/serial/devices/serial0-0/power/async ] && echo enabled > /sys/bus/serial/devices/serial0-0/power/async 2>/dev/null
+
 # Ensure lid & power button can wake from s2idle
 for _wk in /sys/bus/acpi/devices/PNP0C0D:00/power/wakeup /sys/devices/LNXSYSTM:00/LNXSYBUS:00/MSHW0040:00/*/power/wakeup; do
   [ -w "$_wk" ] && echo enabled > "$_wk" 2>/dev/null
