@@ -180,6 +180,28 @@ for _u in 10 0; do
   done
 done
 
+# Fix AOSP HSUM LockscreenSmartspaceController bug: SystemUI binds Smartspace on
+# User 0 before User 10 is active, leaving lockscreen weather blank. Once User 10's
+# AiAiSmartspaceService is up, restart SystemUI once per boot so lockscreen binds to User 10.
+if [ ! -e /dev/.gbos_smartspace_rebound ]; then
+  touch /dev/.gbos_smartspace_rebound 2>/dev/null
+  (
+    _w=0
+    while [ "$_w" -lt 45 ]; do
+      if pm list users 2>/dev/null | grep -q 'UserInfo{10:.*running' && \
+         dumpsys activity service com.google.android.as 2>/dev/null | grep -q 'AiAiSmartspaceService.*user=10'; then
+        sleep 3
+        if ! logcat -d -s AiAiEcho 2>/dev/null | grep -q 'UISurface lockscreen with targets# [1-9]'; then
+          killall com.android.systemui 2>/dev/null || pkill -f '^com\.android\.systemui$' 2>/dev/null
+        fi
+        break
+      fi
+      sleep 2
+      _w=$((_w + 1))
+    done
+  ) &
+fi
+
 # Check if User 10 already requested a profile before daemon restart
 if [ -f /data/user/10/com.gbos.surfacepower/files/desired_profile.txt ]; then
   u10_prof=$(cat /data/user/10/com.gbos.surfacepower/files/desired_profile.txt 2>/dev/null | tr -d ' \r\n')
