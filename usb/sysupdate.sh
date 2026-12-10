@@ -1099,16 +1099,25 @@ cmd_install_app() {
     esac
   fi
   # Route stock Settings > System > Software update > "System update" (android.settings.SYSTEM_UPDATE_SETTINGS)
-  # exclusively to org.gbos86.updater by disabling stock GMS update handlers, and keep the app hidden from the app drawer.
-  for _comp in $(cmd package query-activities --brief -a android.settings.SYSTEM_UPDATE_SETTINGS 2>/dev/null | sed -n 's/^[[:space:]]*\([^[:space:]]*\/[^[:space:]]*\)$/\1/p'); do
-    case "$_comp" in
-      "$SU_PKG"/*) ;;
-      *) pm disable "$_comp" >> "$_log" 2>&1 || true ;;
-    esac
+  # exclusively to org.gbos86.updater across all Android users (Desktop mode runs on user 10, not user 0),
+  # disabling stock GMS update handlers and keeping .LauncherEntry hidden in every user's app drawer.
+  _users=$(pm list users 2>/dev/null | sed -n 's/.*UserInfo{\([0-9][0-9]*\):.*/\1/p' || true)
+  [ -n "$_users" ] || _users="0 10"
+  for _u in $_users; do
+    for _comp in $(cmd package query-activities --brief --user "$_u" -a android.settings.SYSTEM_UPDATE_SETTINGS 2>/dev/null | sed -n 's/^[[:space:]]*\([^[:space:]]*\/[^[:space:]]*\)$/\1/p'); do
+      case "$_comp" in
+        "$SU_PKG"/*) ;;
+        *) pm disable --user "$_u" "$_comp" >> "$_log" 2>&1 || true ;;
+      esac
+    done
+    pm disable --user "$_u" "com.google.android.gms/.update.SystemUpdateActivity" >> "$_log" 2>&1 || true
+    pm enable --user "$_u" "$SU_PKG/.MainActivity" >> "$_log" 2>&1 || true
+    pm disable --user "$_u" "$SU_PKG/.LauncherEntry" >> "$_log" 2>&1 || true
   done
-  pm disable "$SU_PKG/.LauncherEntry" >> "$_log" 2>&1 || true
   su_hide_launcher_placeholder 0 >> "$_log" 2>&1 || true
-  { echo "SYSTEM_UPDATE_SETTINGS resolved:"; cmd package resolve-activity -a android.settings.SYSTEM_UPDATE_SETTINGS 2>&1 | head -n 12; } >> "$_log" 2>&1
+  for _u in $_users; do
+    { echo "SYSTEM_UPDATE_SETTINGS resolved (user $_u):"; cmd package resolve-activity --user "$_u" -a android.settings.SYSTEM_UPDATE_SETTINGS 2>&1 | head -n 12; } >> "$_log" 2>&1
+  done
   # Exempt it from app standby and doze, every start (idempotent; the list lives in /data/system/deviceidle.xml). Installed by pm and
   # never opened, it stayed in the NEVER standby bucket, so its jobs (the check after start, the cleanup) did not run on time
   # (JobScheduler "still in NEVER bucket", "0 EJ quota" after each reinstall, boots 16-19, 2026-11-24).
@@ -1117,7 +1126,9 @@ cmd_install_app() {
   { echo "overlays of com.android.settings:"; cmd overlay list com.android.settings 2>&1 | head -n 20; } >> "$_log" 2>&1
   # the app's update check at startup (its own BOOT_COMPLETED receiver does not run until the app was opened once). The app decides
   # (Settings: "Check when the laptop starts") and waits for the network itself.
-  am broadcast -a org.gbos86.updater.BOOT_CHECK -n "$SU_PKG/.BootReceiver" -f 0x20 >> "$_log" 2>&1
+  for _u in $_users; do
+    am broadcast --user "$_u" -a org.gbos86.updater.BOOT_CHECK -n "$SU_PKG/.BootReceiver" -f 0x20 >> "$_log" 2>&1 || true
+  done
   return 0
 }
 
