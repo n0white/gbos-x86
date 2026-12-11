@@ -150,22 +150,66 @@ for _wk in /sys/bus/acpi/devices/PNP0C0D:00/power/wakeup /sys/devices/LNXSYSTM:0
   [ -w "$_wk" ] && echo enabled > "$_wk" 2>/dev/null
 done
 
-# Recover Intel PCIe Bluetooth (0000:00:14.7) if it entered error state during
-# parallel early-boot probe with iwlwifi: PCIe FLR + reload after Wi-Fi settles.
-if [ -d /sys/bus/pci/devices/0000:00:14.7 ]; then
-  if dmesg | grep -q "Bluetooth: hci0: Intel Soft Reset failed" && \
-     ! dmesg | grep -q "Bluetooth: hci0: Fseq status: Success"; then
-    _bt_ko="/postinstall/gbos/modules/lib/modules/$(uname -r)/kernel/drivers/bluetooth/btintel_pcie.ko"
-    rmmod btintel_pcie 2>/dev/null
-    [ -w /sys/bus/pci/devices/0000:00:14.7/reset ] && echo 1 > /sys/bus/pci/devices/0000:00:14.7/reset 2>/dev/null
+# Recover Intel PCIe Bluetooth (0000:00:14.7) if it entered error state after boot
+# or resume: perform D3cold ACPI WRST power-cycle + PCIe FLR + module reload (up to 3x/boot).
+recover_bt_if_stuck() {
+  [ -d /sys/bus/pci/devices/0000:00:14.7 ] || return 0
+  now_sec=$(awk '{print int($1)}' /proc/uptime 2>/dev/null)
+  now_sec=${now_sec:-0}
+  [ "$now_sec" -ge 35 ] || return 0
+  [ "$bt_recoveries" -lt 3 ] || return 0
+  [ "$((now_sec - bt_last_try))" -ge 25 ] || return 0
+
+  _bt_last=$(dmesg | grep "Bluetooth: hci0:" | grep -E "Intel Soft Reset failed|Controller in error|Fseq status: Success" | tail -n 1)
+  [ -n "$_bt_last" ] || return 0
+  case "$_bt_last" in
+    *"Fseq status: Success"*) return 0 ;;
+  esac
+
+  bt_recoveries=$((bt_recoveries + 1))
+  _bt_ko="/postinstall/gbos/modules/lib/modules/$(uname -r)/kernel/drivers/bluetooth/btintel_pcie.ko"
+  rmmod btintel_pcie 2>/dev/null
+  echo auto > /sys/bus/pci/devices/0000:00:14.7/power/control 2>/dev/null
+  sleep 2
+  echo on > /sys/bus/pci/devices/0000:00:14.7/power/control 2>/dev/null
+  [ -w /sys/bus/pci/devices/0000:00:14.7/reset ] && echo 1 > /sys/bus/pci/devices/0000:00:14.7/reset 2>/dev/null
+  sleep 1
+  if [ -f "$_bt_ko" ]; then
+    insmod "$_bt_ko" 2>/dev/null
+  else
+    modprobe btintel_pcie 2>/dev/null
+  fi
+
+  _i=0
+  _bt_ok=0
+  while [ "$_i" -lt 8 ]; do
+    _bt_last=$(dmesg | grep "Bluetooth: hci0:" | grep -E "Intel Soft Reset failed|Controller in error|Fseq status: Success" | tail -n 1)
+    case "$_bt_last" in
+      *"Fseq status: Success"*)
+        _bt_ok=1
+        break
+        ;;
+    esac
     sleep 1
-    if [ -f "$_bt_ko" ]; then
-      insmod "$_bt_ko" 2>/dev/null
+    _i=$((_i + 1))
+  done
+
+  bt_last_try=$(awk '{print int($1)}' /proc/uptime 2>/dev/null)
+  bt_last_try=${bt_last_try:-$now_sec}
+  if [ "$_bt_ok" = "1" ] && [ "$(settings get global bluetooth_on 2>/dev/null | tr -d ' \r\n')" = "1" ]; then
+    cmd bluetooth_manager enable 2>/dev/null
+  fi
+}
+
+ensure_u0_nlp_consent() {
+  if ! content query --user 0 --uri content://com.google.settings/partner --where "name='network_location_opt_in'" 2>/dev/null | grep -q "value=1"; then
+    if content query --user 0 --uri content://com.google.settings/partner --where "name='network_location_opt_in'" 2>/dev/null | grep -q "network_location_opt_in"; then
+      content update --user 0 --uri content://com.google.settings/partner --bind value:s:1 --where "name='network_location_opt_in'" 2>/dev/null
     else
-      modprobe btintel_pcie 2>/dev/null
+      content insert --user 0 --uri content://com.google.settings/partner --bind name:s:network_location_opt_in --bind value:s:1 2>/dev/null
     fi
   fi
-fi
+}
 
 settings put global lid_behavior 1 2>/dev/null
 
@@ -179,11 +223,28 @@ for _u in 10 0; do
     pm grant --user "$_u" "$_pkg" android.permission.ACCESS_BACKGROUND_LOCATION 2>/dev/null
   done
 done
+ensure_u0_nlp_consent
 
-# Keep headless User 0 un-provisioned (stock HSUM behavior) so LockscreenSmartspaceController
-# waits for User 10 switch and binds directly to User 10 without restarting SystemUI.
-if pm list users 2>/dev/null | grep -q 'UserInfo{10:'; then
-  settings --user 0 put secure user_setup_complete 0 2>/dev/null
+# Rebind SystemUI Smartspace to User 10 after user switch completes while User 10
+# is still locked (avoiding a post-unlock SystemUI restart / double-unlock prompt).
+if [ ! -e /dev/.gbos_smartspace_rebound ] && [ "$(getprop sys.user.10.ce_available 2>/dev/null)" != "true" ]; then
+  touch /dev/.gbos_smartspace_rebound 2>/dev/null
+  (
+    _w=0
+    while [ "$_w" -lt 120 ]; do
+      [ "$(getprop sys.user.10.ce_available 2>/dev/null)" = "true" ] && break
+      if [ "$(am get-current-user 2>/dev/null | tr -d ' \r\n')" = "10" ]; then
+        ensure_u0_nlp_consent
+        sleep 1
+        if [ "$(getprop sys.user.10.ce_available 2>/dev/null)" != "true" ]; then
+          killall com.android.systemui 2>/dev/null || pkill -f '^com\.android\.systemui$' 2>/dev/null
+        fi
+        break
+      fi
+      sleep 1
+      _w=$((_w + 1))
+    done
+  ) &
 fi
 
 # Check if User 10 already requested a profile before daemon restart
@@ -205,6 +266,8 @@ last_applied_profile="$active_profile"
 last_lid="open"
 saved_brt=26786
 last_iptsd_pid=""
+bt_recoveries=0
+bt_last_try=0
 last_susp="$(cat /sys/power/suspend_stats/success 2>/dev/null):$(cat /sys/power/suspend_stats/fail 2>/dev/null)"
 
 while true; do
@@ -306,6 +369,8 @@ while true; do
       fi
     fi
   fi
+
+  recover_bt_if_stuck
 
   # Live telemetry export
   cur_epp=$(cat /sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference 2>/dev/null | tr -d ' \r\n')
