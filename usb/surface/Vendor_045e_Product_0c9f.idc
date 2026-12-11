@@ -1,4 +1,4 @@
-device.internal = 1
+device.internal = 0
 touch.deviceType = touchPad
 gestureProp.Drumroll_Suppression_Enable = 0
 gestureProp.Change_Timeout = 0.02

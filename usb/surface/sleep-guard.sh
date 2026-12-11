@@ -211,7 +211,24 @@ ensure_u0_nlp_consent() {
   fi
 }
 
+get_tp_wakeup_irqs() {
+  awk '/0000:00:10\.1:wakeup/{s=0; for(i=2;i<=NF;i++) if($i~/^[0-9]+$/) s+=$i; print s; exit}' /proc/interrupts 2>/dev/null
+}
+
+wake_display() {
+  for inh in /sys/class/input/input*/inhibited; do
+    [ -w "$inh" ] && echo 0 > "$inh" 2>/dev/null
+  done
+  cmd power wakeup 2>/dev/null
+  echo 0 > /sys/class/backlight/intel_backlight/bl_power 2>/dev/null
+  cur_brt=$(cat /sys/class/backlight/intel_backlight/brightness 2>/dev/null)
+  if [ "$cur_brt" = "0" ]; then
+    echo "$saved_brt" > /sys/class/backlight/intel_backlight/brightness 2>/dev/null
+  fi
+}
+
 settings put global lid_behavior 1 2>/dev/null
+iw dev wlan0 set power_save off 2>/dev/null
 
 # Ensure Location & Smartspace lockscreen weather permissions are enabled
 for _u in 10 0; do
@@ -268,6 +285,8 @@ saved_brt=26786
 last_iptsd_pid=""
 bt_recoveries=0
 bt_last_try=0
+need_wifi_refresh=0
+last_tp_wk=$(get_tp_wakeup_irqs)
 last_susp="$(cat /sys/power/suspend_stats/success 2>/dev/null):$(cat /sys/power/suspend_stats/fail 2>/dev/null)"
 
 while true; do
@@ -296,6 +315,17 @@ while true; do
       [ -w "/sys/bus/pci/devices/$_pci/power/control" ] && echo auto > "/sys/bus/pci/devices/$_pci/power/control" 2>/dev/null
     done
     [ -w /sys/bus/pci/devices/0000:00:10.1/power/control ] && echo on > /sys/bus/pci/devices/0000:00:10.1/power/control 2>/dev/null
+
+    # If the touchpad GPIO IRQ woke us from s2idle while the lid is open, wake Android's display
+    # immediately before autosleep puts the system back to sleep.
+    cur_tp_wk=$(get_tp_wakeup_irqs)
+    lid_now="open"
+    grep -q "closed" /proc/acpi/button/lid/*/state 2>/dev/null && lid_now="closed"
+    if [ "$lid_now" = "open" ] && [ -n "$cur_tp_wk" ] && [ "$cur_tp_wk" != "$last_tp_wk" ]; then
+      wake_display
+    fi
+    last_tp_wk="$cur_tp_wk"
+    need_wifi_refresh=1
   fi
 
   # Check if companion app requested a profile change
@@ -342,24 +372,22 @@ while true; do
       apply_cpu_profile "power"
       last_applied_profile="power"
       [ -w /sys/bus/pci/devices/0000:00:10.1/power/control ] && echo auto > /sys/bus/pci/devices/0000:00:10.1/power/control 2>/dev/null
+      [ "$lid_state" = "closed" ] && iw dev wlan0 set power_save on 2>/dev/null
       last_lid="closed"
     fi
-    sleep 5
+    if [ "$lid_state" = "closed" ]; then
+      sleep 5
+    else
+      sleep 1
+    fi
     continue
   else
     if [ "$last_lid" = "closed" ]; then
       [ -w /sys/bus/pci/devices/0000:00:10.1/power/control ] && echo on > /sys/bus/pci/devices/0000:00:10.1/power/control 2>/dev/null
       apply_cpu_profile "$active_profile"
       last_applied_profile="$active_profile"
-      for inh in /sys/class/input/input*/inhibited; do
-        [ -w "$inh" ] && echo 0 > "$inh" 2>/dev/null
-      done
-      cmd power wakeup 2>/dev/null
-      echo 0 > /sys/class/backlight/intel_backlight/bl_power 2>/dev/null
-      cur_brt=$(cat /sys/class/backlight/intel_backlight/brightness 2>/dev/null)
-      if [ "$cur_brt" = "0" ]; then
-        echo "$saved_brt" > /sys/class/backlight/intel_backlight/brightness 2>/dev/null
-      fi
+      wake_display
+      iw dev wlan0 set power_save off 2>/dev/null
       last_lid="open"
     else
       cur_sys_epp=$(cat /sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference 2>/dev/null | tr -d ' \r\n')
@@ -368,6 +396,19 @@ while true; do
         last_applied_profile="$active_profile"
       fi
     fi
+  fi
+
+  # Re-associate wlan0 once after s2idle resume to clear degraded iwlmld RX rate/aggregation,
+  # and keep Wi-Fi power_save off while awake.
+  if [ "$need_wifi_refresh" = "1" ]; then
+    need_wifi_refresh=0
+    if iw dev wlan0 link 2>/dev/null | grep -q "Connected to"; then
+      iw dev wlan0 disconnect 2>/dev/null
+      sleep 2
+    fi
+    iw dev wlan0 set power_save off 2>/dev/null
+  elif iw dev wlan0 get power_save 2>/dev/null | grep -q "Power save: on"; then
+    iw dev wlan0 set power_save off 2>/dev/null
   fi
 
   recover_bt_if_stuck
