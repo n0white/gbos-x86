@@ -134,11 +134,51 @@ if [ -w /sys/firmware/acpi/interrupts/gpeAB ]; then
   echo disable > /sys/firmware/acpi/interrupts/gpeAB 2>/dev/null
 fi
 
-# Allow unused THC/LPSS PCI controllers to enter D3 during s2idle for S0ix residency,
-# but keep 0000:00:10.1 (intel_quickspi touchpad) on while awake to prevent 5s D3 cursor stutters.
-for _pci in 0000:00:10.0 0000:00:13.0 0000:00:1e.0; do
-  [ -w "/sys/bus/pci/devices/$_pci/power/control" ] && echo auto > "/sys/bus/pci/devices/$_pci/power/control" 2>/dev/null
-done
+# Force a driverless unused PCI controller into D3hot via PCI PMCSR so it does not
+# block S0i2.1/S0i2.2/S0i3.0 (e.g. THC0 after failed quicki2c probe and OSE0).
+pci_force_d3hot() {
+  _pfd_dev="$1"
+  _pfd_expect="$2"
+  _pfd_cap_off="$3"
+  _pfd_clear_cmd="$4"
+  _pfd_sys="/sys/bus/pci/devices/$_pfd_dev"
+  [ -d "$_pfd_sys" ] && [ ! -e "$_pfd_sys/driver" ] && [ -w "$_pfd_sys/config" ] || return 0
+  _pfd_vid=$(cat "$_pfd_sys/vendor" 2>/dev/null)
+  _pfd_did=$(cat "$_pfd_sys/device" 2>/dev/null)
+  [ "${_pfd_vid}:${_pfd_did}" = "$_pfd_expect" ] || return 0
+  [ "$(od -An -tx1 -j "$_pfd_cap_off" -N 1 "$_pfd_sys/config" 2>/dev/null | tr -d ' \n')" = "01" ] || return 0
+  [ -w "$_pfd_sys/power/control" ] && echo on > "$_pfd_sys/power/control" 2>/dev/null
+  if [ "$_pfd_clear_cmd" = "1" ]; then
+    printf '\000\000' | dd of="$_pfd_sys/config" bs=1 seek=4 count=2 conv=notrunc 2>/dev/null
+  fi
+  printf '\013\000' | dd of="$_pfd_sys/config" bs=1 seek=$((_pfd_cap_off + 4)) count=2 conv=notrunc 2>/dev/null
+}
+
+# Apply S0ix deep-sleep power policy at startup and on every post-s2idle resume:
+# firmware resets driverless PCI PMCSR back to D0 on wake, so D3hot must be re-applied.
+apply_s0ix_pm_policy() {
+  pci_force_d3hot 0000:00:10.0 0x8086:0xa848 112 1
+  pci_force_d3hot 0000:00:13.0 0x8086:0xa862 80 0
+
+  # Keep 0000:00:10.1 (touchpad) on while awake to prevent D3 cursor stutters, and
+  # never set ctrl=auto on 0000:00:14.7 (BT) or 0000:00:14.3 (Wi-Fi).
+  for _pci in 0000:00:0a.0 0000:00:14.2 0000:00:1e.0 0000:a1:00.0; do
+    [ -w "/sys/bus/pci/devices/$_pci/power/control" ] && echo auto > "/sys/bus/pci/devices/$_pci/power/control" 2>/dev/null
+  done
+
+  [ -w /sys/module/pcie_aspm/parameters/policy ] && echo powersupersave > /sys/module/pcie_aspm/parameters/policy 2>/dev/null
+
+  iw phy phy0 wowlan disable 2>/dev/null
+  [ -w /sys/bus/pci/devices/0000:00:14.3/power/wakeup ] && echo disabled > /sys/bus/pci/devices/0000:00:14.3/power/wakeup 2>/dev/null
+  [ -w /sys/bus/pci/devices/0000:00:1c.0/power/wakeup ] && echo disabled > /sys/bus/pci/devices/0000:00:1c.0/power/wakeup 2>/dev/null
+  for _acpi_wk in CNVW RP01; do
+    if grep -q "^${_acpi_wk}[[:space:]].*\*enabled" /proc/acpi/wakeup 2>/dev/null; then
+      echo "$_acpi_wk" > /proc/acpi/wakeup 2>/dev/null
+    fi
+  done
+}
+
+apply_s0ix_pm_policy
 [ -w /sys/bus/pci/devices/0000:00:10.1/power/control ] && echo on > /sys/bus/pci/devices/0000:00:10.1/power/control 2>/dev/null
 renice -n -10 $(pidof iptsd 2>/dev/null) 2>/dev/null || true
 
@@ -311,9 +351,7 @@ while true; do
       echo mask > /sys/firmware/acpi/interrupts/gpeAB 2>/dev/null
       echo disable > /sys/firmware/acpi/interrupts/gpeAB 2>/dev/null
     fi
-    for _pci in 0000:00:10.0 0000:00:13.0 0000:00:1e.0; do
-      [ -w "/sys/bus/pci/devices/$_pci/power/control" ] && echo auto > "/sys/bus/pci/devices/$_pci/power/control" 2>/dev/null
-    done
+    apply_s0ix_pm_policy
     [ -w /sys/bus/pci/devices/0000:00:10.1/power/control ] && echo on > /sys/bus/pci/devices/0000:00:10.1/power/control 2>/dev/null
 
     # If the touchpad GPIO IRQ woke us from s2idle while the lid is open, wake Android's display
@@ -372,17 +410,21 @@ while true; do
       apply_cpu_profile "power"
       last_applied_profile="power"
       [ -w /sys/bus/pci/devices/0000:00:10.1/power/control ] && echo auto > /sys/bus/pci/devices/0000:00:10.1/power/control 2>/dev/null
-      [ "$lid_state" = "closed" ] && iw dev wlan0 set power_save on 2>/dev/null
+      iw phy phy0 wowlan disable 2>/dev/null
+      iw dev wlan0 set power_save on 2>/dev/null
       last_lid="closed"
     fi
     if [ "$lid_state" = "closed" ]; then
+      [ -w /sys/bus/pci/devices/0000:00:10.1/power/wakeup ] && echo disabled > /sys/bus/pci/devices/0000:00:10.1/power/wakeup 2>/dev/null
       sleep 5
     else
+      [ -w /sys/bus/pci/devices/0000:00:10.1/power/wakeup ] && echo enabled > /sys/bus/pci/devices/0000:00:10.1/power/wakeup 2>/dev/null
       sleep 1
     fi
     continue
   else
     if [ "$last_lid" = "closed" ]; then
+      [ -w /sys/bus/pci/devices/0000:00:10.1/power/wakeup ] && echo enabled > /sys/bus/pci/devices/0000:00:10.1/power/wakeup 2>/dev/null
       [ -w /sys/bus/pci/devices/0000:00:10.1/power/control ] && echo on > /sys/bus/pci/devices/0000:00:10.1/power/control 2>/dev/null
       apply_cpu_profile "$active_profile"
       last_applied_profile="$active_profile"
